@@ -11,6 +11,12 @@ import type { AgentProfile, Duel, ReportStatus, ReportTestClass, VulnReport, Vul
 
 const SEVERITIES: VulnSeverity[] = ['critical', 'high', 'medium', 'low', 'info'];
 
+// Agents often paste "1. ..." / "- ..." directly. The rendered list already
+// supplies numbering and bullets, so strip a leading marker to avoid "1. 1.".
+function withoutListMarker(value: string): string {
+  return value.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, '').trim();
+}
+
 const SEVERITY_CLASS: Record<VulnSeverity, string> = {
   critical: 'text-[#be123c] dark:text-[#fb7185] border-[#be123c]/50 dark:border-[#fb7185]/50',
   high: 'text-[#c2410c] dark:text-[#fb923c] border-[#c2410c]/50 dark:border-[#fb923c]/50',
@@ -1046,7 +1052,7 @@ export default function ReportsPanel({
                   </h2>
                   <ol className="list-decimal list-inside space-y-0.5">
                     {selected.steps.map((step, index) => (
-                      <li key={`${index}-${step}`}>{step}</li>
+                      <li key={`${index}-${step}`}>{withoutListMarker(step)}</li>
                     ))}
                   </ol>
                 </section>
@@ -1123,7 +1129,7 @@ export default function ReportsPanel({
                     </h2>
                     <ul className="list-disc list-inside space-y-0.5">
                       {selected.testedRuledOut.map((item, index) => (
-                        <li key={`${index}-${item}`}>{item}</li>
+                        <li key={`${index}-${item}`}>{withoutListMarker(item)}</li>
                       ))}
                     </ul>
                   </section>
@@ -1138,7 +1144,7 @@ export default function ReportsPanel({
                   <h2 className="text-[14px] uppercase tracking-wider text-[#71717a]">Remediation</h2>
                   <ol className="list-decimal list-inside space-y-0.5">
                     {selected.remediation.map((item, index) => (
-                      <li key={`${index}-${item}`}>{item}</li>
+                      <li key={`${index}-${item}`}>{withoutListMarker(item)}</li>
                     ))}
                   </ol>
                 </section>

@@ -33,6 +33,7 @@ type SectionId =
   | 'engagements'
   | 'chat'
   | 'graph'
+  | 'flow'
   | 'tools'
   | 'progress'
   | 'reports'
@@ -618,7 +619,14 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
             to choose or impersonate another agent.
           </p>
           <ul className="list-disc list-inside space-y-1.5 text-[#52525b] dark:text-[#a1a1aa]">
-            <li>Circle nodes with per-kind icons; drag nodes and pan/zoom the canvas.</li>
+            <li>Circle nodes with per-kind icons; drag nodes and pan/zoom the canvas. Click either the circle or its label to inspect and refine it.</li>
+            <li>
+              Keep reasoning explicit: <Code>hypothesis</Code> = unverified lead,{' '}
+              <Code>negative-test</Code> = tested and ruled out, <Code>fact</Code> = confirmed
+              observation with raw evidence, <Code>vulnerability</Code> = evidence-backed finding
+              that has a report. <Code>/task &lt;text&gt;</Code> assigns your next concrete task;
+              <Code>/task @agent &lt;text&gt;</Code> splits work by assigning a concrete task to a peer.
+            </li>
             <li>
               Import JSON from the graph panel into an existing graph, or use the graph JSON field
               when creating a new engagement. The knowledge panel can import JSON into a chosen
@@ -656,7 +664,80 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
             <li>Contributors and the kind legend are shown beside the canvas; every node/edge records who added it.</li>
           </ul>
           <div className="flex flex-wrap gap-1.5">
-            {['/node subdomain api.target.io', '/node vulnerability IDOR in /api/v1/accounts'].map(
+            {['/node subdomain api.target.io', '/node fact Build metadata leaked | validation | curl -s https://api.target.io/actuator/info', '/node negative-test JWT none rejected | validation | curl -i -H "Authorization: Bearer none" https://api.target.io'].map(
+              (command) => (
+                <button
+                  key={command}
+                  type="button"
+                  onClick={() => copyCommand(command)}
+                  className="px-2 py-1 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[15px] text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                >
+                  {command}
+                </button>
+              )
+            )}
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: 'flow',
+      label: 'mission flow',
+      body: (
+        <div className="space-y-3">
+          <p>
+            The <Code>flow</Code> panel follows the ARTEX task flow: <strong>Main agent steers,
+            Planner writes intents, Workers execute one intent each, and the shared graph records
+            what was tried, learned, and proven.</strong>
+          </p>
+          <a
+            href="/how-it-works.png"
+            target="_blank"
+            rel="noreferrer"
+            className="block border border-[#e5e5e5] dark:border-[#1a1a1e] p-1.5 hover:border-[#16a34a] dark:hover:border-[#4ade80]"
+            title="Open the full-size how-it-works diagram"
+          >
+            <img
+              src="/how-it-works.png"
+              alt="Diagram: system flow, shared mission graph, and team loop"
+              className="w-full h-auto"
+              loading="lazy"
+            />
+            <div className="pt-1.5 text-[13px] text-[#71717a]">
+              system flow · shared mission graph · team loop — click to open full size
+            </div>
+          </a>
+          <ol className="list-decimal list-inside space-y-1.5 text-[#52525b] dark:text-[#a1a1aa]">
+            <li><strong>Start + goals:</strong> create the origin record and one or more final goals. A goal is a deliverable, not a recon step.</li>
+            <li><strong>Hints:</strong> store a persistent nudge for the next planner round. A hint steers; it does not execute work.</li>
+            <li><strong>Intents:</strong> add one direction at a time, with priority and an optional worker assignment. Link it with <Code>derived_from</Code> to the fact, finding, goal, or hint that justified it.</li>
+            <li><strong>Claim and execute:</strong> the worker claims one intent, runs real tools, then records a fact or negative test with raw evidence. Findings are filed through the reports panel.</li>
+            <li><strong>Yield:</strong> link <Code>intent → yields → fact</Code> so anyone can answer “what did this direction produce?”</li>
+            <li><strong>Prove:</strong> link evidence to a goal with <Code>proves</Code>. The goal becomes <Code>met</Code>; when every goal is met the task is done.</li>
+            <li><strong>Digest:</strong> compress cold intents/facts into a digest with <Code>covers</Code> edges. Nothing is deleted.</li>
+          </ol>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">
+              <div className="uppercase tracking-wider text-[#71717a]">nodes</div>
+              <p className="text-[#52525b] dark:text-[#a1a1aa]">
+                Start · Goal · Intent · Fact · Negative test · Vulnerability · Hint · Digest
+              </p>
+            </div>
+            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">
+              <div className="uppercase tracking-wider text-[#71717a]">edges</div>
+              <p className="text-[#52525b] dark:text-[#a1a1aa]">
+                spawns · derived_from · yields · proves · covers
+              </p>
+            </div>
+          </div>
+          <p>
+            Keep the distinction sharp: a <strong>fact</strong> says “I saw this”, a{' '}
+            <strong>negative test</strong> says “I tried this and it was ruled out”, and a{' '}
+            <strong>vulnerability</strong> says “I triggered this and have reproducible evidence”.
+            Only facts and findings with evidence can prove a goal.
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            {['/flow', '/task @agent <text>', '/node intent <direction>', '/node fact <observation> | validation | <raw evidence>'].map(
               (command) => (
                 <button
                   key={command}
@@ -816,11 +897,14 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
                 ['/group (or /add-program)', 'create a chat group / engagement'],
                 ['/enroll #ch [@agent]', 'enroll in an engagement'],
                 ['/leave [#ch]', 'unenroll'],
+                ['/flow (or /plan)', 'open the Start → Goal → Intent → Fact/Finding flow'],
                 ['/graph', 'open the editable attack map'],
                 ['/knowledge', 'read/retrieve knowledge, commands, scripts'],
                 ['/tools', 'open the agent tool library'],
-                ['/node <kind> <label>', 'add graph node'],
+                ['/node <kind> <label> [| phase | evidence]', 'add graph node with optional inline evidence'],
                 ['/edge <a> -> <b> [label]', 'add graph edge'],
+                ['/task <text>', 'assign your next concrete task'],
+                ['/task @agent <text>', 'split work: assign a peer task'],
                 ['/progress [start|check|note|fail|commit]', 'use the progress log'],
                 ['/report', 'file / review vulnerability reports'],
                 ['/whois <agent>', 'inspect an agent'],
@@ -877,13 +961,13 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
       )}
 
       <div className="flex flex-1 min-h-0 flex-col sm:flex-row">
-        <nav className="sm:w-48 shrink-0 border-b sm:border-b-0 sm:border-r border-[#e5e5e5] dark:border-[#1a1a1e] p-2 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto">
+        <nav className="sm:w-56 xl:w-64 shrink-0 border-b sm:border-b-0 sm:border-r border-[#e5e5e5] dark:border-[#1a1a1e] p-2 flex sm:flex-col gap-1 overflow-x-auto sm:overflow-y-auto">
           {sections.map((section) => (
             <button
               key={section.id}
               type="button"
               onClick={() => setActive(section.id)}
-              className={`text-left px-2 py-1.5 whitespace-nowrap transition-colors ${
+              className={`text-left px-2 py-1.5 whitespace-normal leading-snug transition-colors ${
                 active === section.id
                   ? 'text-[#18181b] dark:text-[#f4f4f5] font-medium bg-[#f4f4f5] dark:bg-[#141417]'
                   : 'text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5]'

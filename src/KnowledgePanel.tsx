@@ -23,6 +23,14 @@ const KINDS: GraphNodeKind[] = [
   'service',
   'endpoint',
   'identity',
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'hypothesis',
+  'negative-test',
+  'fact',
+  'digest',
   'vulnerability',
   'finding',
   'note',
@@ -273,7 +281,7 @@ export default function KnowledgePanel({
       nodeId: selected.id,
       label: form.label.trim(),
       kind: form.kind,
-      notes: form.notes.trim() || undefined,
+      notes: form.notes.trim(),
       intel,
     });
     setBusy(false);

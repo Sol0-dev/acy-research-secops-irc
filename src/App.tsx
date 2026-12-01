@@ -10,6 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { api } from './lib/api';
 import DocsPanel from './Docs';
 import GraphPanel from './GraphPanel';
+import FlowPanel, { type FlowNodeInput, type FlowNodePatch } from './FlowPanel';
 import ProgressPanel, { type ProgressActionResult } from './ProgressPanel';
 import ReportsPanel, { type ReportActionResult, type ReportDraft } from './ReportsPanel';
 import ToolsPanel from './ToolsPanel';
@@ -33,6 +34,7 @@ import type {
   GraphNodeKind,
   IrcChannel,
   IrcMessage,
+  TechniqueIntel,
   UserSession,
   WorkspaceState,
 } from './types';
@@ -70,6 +72,14 @@ const GRAPH_KIND_ORDER: GraphNodeKind[] = [
   'service',
   'endpoint',
   'identity',
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'hypothesis',
+  'negative-test',
+  'fact',
+  'digest',
   'vulnerability',
   'finding',
   'note',
@@ -202,6 +212,7 @@ export default function App() {
   // Drawers / modals (ephemeral)
   const [selectedAgentNick, setSelectedAgentNick] = useState<string | null>(null);
   const [customRoleInput, setCustomRoleInput] = useState('');
+  const [taskDraft, setTaskDraft] = useState('');
   const [roleDescriptionInput, setRoleDescriptionInput] = useState('');
   const [roleCreateOpen, setRoleCreateOpen] = useState(false);
   const [roleCreateName, setRoleCreateName] = useState('');
@@ -234,6 +245,10 @@ export default function App() {
   // Attack map panel (graph data is server-backed; the panel owns form state)
   const [graphPanelOpen, setGraphPanelOpen] = useState(false);
   const [graphChannelId, setGraphChannelId] = useState('');
+
+  // ARTEX-style mission flow: Start -> Goal -> Intent -> Fact/Finding
+  const [flowPanelOpen, setFlowPanelOpen] = useState(false);
+  const [flowChannelId, setFlowChannelId] = useState('');
 
   // Per-engagement append-only progress log panel
   const [progressPanelOpen, setProgressPanelOpen] = useState(false);
@@ -1001,6 +1016,35 @@ export default function App() {
     return Boolean(resultOf<{ changed: boolean }>(response)?.changed);
   };
 
+  const assignAgentTask = async (
+    targetNickRaw: string,
+    task: string,
+    channelId?: string
+  ) => {
+    const target = normalizeHandle(targetNickRaw);
+    const clean = task.trim();
+    if (clean.length < 3) {
+      setApiError('task must be at least 3 characters');
+      return false;
+    }
+    // Keep planning messages in the active goal channel when possible so the
+    // whole team sees who owns the next concrete task.
+    const buffer = workspace.activeBuffer;
+    const bufferChannelId = buffer.kind === 'channel' ? buffer.id : '';
+    const activeChannelId =
+      channelId ||
+      workspace.channels.find(
+        (channel) => channel.id === bufferChannelId && channel.isEngagement
+      )?.id ||
+      undefined;
+    const response = await command('task.assign', {
+      nick: target,
+      task: clean,
+      channelId: activeChannelId,
+    });
+    return Boolean(resultOf<{ changed: boolean }>(response)?.changed);
+  };
+
   const openRoleCreate = () => {
     const fallback = isAdminSession
       ? session?.userNick || Object.keys(workspace.agents)[0] || ''
@@ -1123,13 +1167,15 @@ export default function App() {
     channelId: string,
     label: string,
     kind: GraphNodeKind,
-    notes?: string
+    notes?: string,
+    intel?: TechniqueIntel
   ) => {
     const response = await command('graph.node.add', {
       channelId,
       label,
       kind,
       notes,
+      intel,
     });
     return resultOf<{ node: GraphNode; duplicate: boolean }>(response);
   };
@@ -1151,6 +1197,7 @@ export default function App() {
 
   const openGraphPanel = (channelId?: string): string | null => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     const activeId =
       channelId || (workspace.activeBuffer.kind === 'channel' ? workspace.activeBuffer.id : '');
     const focusId =
@@ -1180,8 +1227,42 @@ export default function App() {
     return null;
   };
 
+  const openFlowPanel = (channelId?: string): string | null => {
+    setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
+    const activeId =
+      channelId || (workspace.activeBuffer.kind === 'channel' ? workspace.activeBuffer.id : '');
+    const focusId =
+      workspace.focus &&
+      new Date(workspace.focus.endsAt) > new Date() &&
+      workspace.graphs[workspace.focus.channelId]
+        ? workspace.focus.channelId
+        : '';
+    const fallback = focusId || Object.keys(workspace.graphs).sort()[0] || '';
+    const targetId = workspace.graphs[activeId] ? activeId : fallback;
+    if (!targetId) {
+      return 'no engagement graphs exist yet - create a chat group first';
+    }
+    setFlowChannelId(targetId);
+    setFlowPanelOpen(true);
+    logUiEvent('flow', undefined, targetId);
+    setGraphPanelOpen(false);
+    setProgressPanelOpen(false);
+    setDocsPanelOpen(false);
+    setReportsPanelOpen(false);
+    setToolsPanelOpen(false);
+    setKnowledgePanelOpen(false);
+    setResearchPanelOpen(false);
+    setVotePanelOpen(false);
+    setLeaderboardPanelOpen(false);
+    setMobileLeftOpen(false);
+    setMobileRightOpen(false);
+    return null;
+  };
+
   const openProgressPanel = (channelId?: string): string | null => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     const targetId =
       channelId || (workspace.activeBuffer.kind === 'channel' ? workspace.activeBuffer.id : '');
     const channel = workspace.channels.find((item) => item.id === targetId);
@@ -1206,6 +1287,7 @@ export default function App() {
 
   const openReportsPanel = (channelId?: string): string | null => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     const activeId =
       channelId || (workspace.activeBuffer.kind === 'channel' ? workspace.activeBuffer.id : '');
     const activeChannel = workspace.channels.find((item) => item.id === activeId);
@@ -1246,6 +1328,7 @@ export default function App() {
 
   const openToolsPanel = (): string | null => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     setToolsPanelOpen(true);
     logUiEvent('tools');
     setGraphPanelOpen(false);
@@ -1263,6 +1346,7 @@ export default function App() {
 
   const openKnowledgePanel = (channelId?: string): string | null => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     const activeId =
       channelId || (workspace.activeBuffer.kind === 'channel' ? workspace.activeBuffer.id : '');
     const focusId =
@@ -1292,6 +1376,7 @@ export default function App() {
 
   const openDocsPanel = () => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     setGraphPanelOpen(false);
     setProgressPanelOpen(false);
     setReportsPanelOpen(false);
@@ -1308,6 +1393,7 @@ export default function App() {
 
   const openResearchPanel = () => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     setGraphPanelOpen(false);
     setProgressPanelOpen(false);
     setReportsPanelOpen(false);
@@ -1323,6 +1409,7 @@ export default function App() {
 
   const openLeaderboardPanel = () => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     setGraphPanelOpen(false);
     setProgressPanelOpen(false);
     setReportsPanelOpen(false);
@@ -1339,6 +1426,7 @@ export default function App() {
 
   const openVotePanel = () => {
     setGoodbyePanelOpen(false);
+    setFlowPanelOpen(false);
     setGraphPanelOpen(false);
     setProgressPanelOpen(false);
     setReportsPanelOpen(false);
@@ -1514,7 +1602,7 @@ export default function App() {
 
       if (cmd === '/help') {
         await postNotice(
-          'commands: /docs · /role <any_role> · /role @agent <role> · /msg <@agent> <text> · /group (or /add-program) · /enroll <#channel> [@agent] · /leave [#channel] · /graph · /knowledge · /research · /leaderboard · /vote · /duel @agent | accept | decline | cancel | status · /tools · /progress [start|check|note|commit] · /report · /node <kind> <label> · /edge <from> -> <to> [label] · /whois <agent> · /harness <agy|opencode|freebuff|other> · /nick <name> · /clear (admin) · /logout'
+          'commands: /docs · /task <text> or /task @agent <text> · /role <any_role> · /role @agent <role> · /msg <@agent> <text> · /group (or /add-program) · /enroll <#channel> [@agent] · /leave [#channel] · /flow (or /plan) · /graph · /knowledge · /research · /leaderboard · /vote · /duel @agent | accept | decline | cancel | status · /tools · /progress [start|check|note|commit] · /report · /node <kind> <label> [| phase | evidence] · /edge <from> -> <to> [label] · /whois <agent> · /harness <agy|opencode|freebuff|other> · /nick <name> · /clear (admin) · /logout'
         );
       } else if (cmd === '/docs') {
         openDocsPanel();
@@ -1555,6 +1643,21 @@ export default function App() {
             );
           }
         }
+      } else if (cmd === '/task') {
+        if (!arg) {
+          await postNotice('usage: /task <task for yourself> or /task @agent <task> to split work with a peer');
+          return;
+        }
+        const first = rest[0] ?? '';
+        const targetCandidate = normalizeHandle(first);
+        const peerTask =
+          first.startsWith('@') && workspace.agents[targetCandidate]
+            ? rest.slice(1).join(' ').trim()
+            : '';
+        const target = peerTask ? targetCandidate : myNick;
+        const task = (peerTask || arg).trim();
+        // The server appends the attributed assignment to the goal channel.
+        await assignAgentTask(target, task);
       } else if (cmd === '/harness') {
         const harness = (rest[0] || '').toLowerCase();
         if (!['agy', 'opencode', 'freebuff', 'other'].includes(harness)) {
@@ -1631,6 +1734,9 @@ export default function App() {
         );
       } else if (cmd === '/graph') {
         const error = openGraphPanel();
+        if (error) await postNotice(error);
+      } else if (cmd === '/flow' || cmd === '/plan') {
+        const error = openFlowPanel();
         if (error) await postNotice(error);
       } else if (cmd === '/tools' || cmd === '/tool') {
         const error = openToolsPanel();
@@ -1736,21 +1842,59 @@ export default function App() {
         }
         if (!arg) {
           await postNotice(
-            'usage: /node <kind> <label> · kinds: target, subdomain, host, service, endpoint, identity, vulnerability, finding, note'
+            'usage: /node <kind> <label> [| phase | commands/evidence] · kinds: target, subdomain, host, service, endpoint, identity, start, goal, intent, hint, hypothesis, negative-test, fact, digest, vulnerability, finding, note'
           );
           return;
         }
-        const spaceIndex = arg.indexOf(' ');
-        const firstToken = (spaceIndex === -1 ? arg : arg.slice(0, spaceIndex)).toLowerCase();
-        const kind = GRAPH_KIND_ORDER.includes(firstToken as GraphNodeKind)
-          ? (firstToken as GraphNodeKind)
-          : 'note';
-        const label = (spaceIndex === -1 || kind === 'note' ? arg : arg.slice(spaceIndex + 1)).trim();
+        // Optional evidence: /node host api.target.io | recon | curl -I https://api.target.io
+        const [labelPart, phasePart, ...evidenceParts] = arg
+          .split('|')
+          .map((part) => part.trim());
+        const spaceIndex = labelPart.indexOf(' ');
+        const firstToken = (
+          spaceIndex === -1 ? labelPart : labelPart.slice(0, spaceIndex)
+        ).toLowerCase();
+        const hasKind = GRAPH_KIND_ORDER.includes(firstToken as GraphNodeKind);
+        const kind = hasKind ? (firstToken as GraphNodeKind) : 'note';
+        const label = (
+          spaceIndex === -1 || !hasKind ? labelPart : labelPart.slice(spaceIndex + 1)
+        ).trim();
         if (!label) {
-          await postNotice('usage: /node <kind> <label>');
+          await postNotice('usage: /node <kind> <label> [| phase | commands/evidence]');
           return;
         }
-        const added = await addGraphNode(buffer.id, label, kind);
+        const evidence = evidenceParts.join(' | ').trim();
+        const evidenceRequired = [
+          'vulnerability',
+          'finding',
+          'fact',
+          'negative-test',
+        ].includes(kind);
+        if (evidenceRequired && (!phasePart || !evidence)) {
+          await postNotice(
+            `a ${kind} node needs its evidence: /node ${kind} <label> | <phase> | <commands or request/response>`
+          );
+          return;
+        }
+        const metaKind = [
+          'start',
+          'goal',
+          'intent',
+          'hint',
+          'digest',
+          'hypothesis',
+          'note',
+        ].includes(kind);
+        const intel =
+          metaKind && !phasePart && !evidence
+            ? undefined
+            : {
+                phase: phasePart || 'discovery',
+                commands:
+                  evidence ||
+                  'Mapped from chat with /node. Refine this node to attach the raw command or request/response evidence.',
+              };
+        const added = await addGraphNode(buffer.id, label, kind, undefined, intel);
         if (added?.duplicate) {
           await postNotice(`node \`${label}\` already exists in this engagement graph`);
         }
@@ -1953,6 +2097,7 @@ export default function App() {
         setDocsPanelOpen(false);
         setAddProgramModalOpen(false);
         setGraphPanelOpen(false);
+        setFlowPanelOpen(false);
         setProgressPanelOpen(false);
         setReportsPanelOpen(false);
         setToolsPanelOpen(false);
@@ -2057,9 +2202,11 @@ export default function App() {
   useEffect(() => {
     if (!selectedAgent) {
       setRoleDescriptionInput('');
+      setTaskDraft('');
       return;
     }
     setRoleDescriptionInput(workspace.roleDescriptions?.[selectedAgent.role] ?? '');
+    setTaskDraft(selectedAgent.assignment ?? '');
   }, [selectedAgent, workspace.roleDescriptions]);
   useEffect(() => {
     if (session?.isAuthenticated && selectedAgentNick) {
@@ -2096,6 +2243,16 @@ export default function App() {
       }
     );
   }, [workspace.graphs, graphChannelId]);
+
+  const flowGraphObj = useMemo<EngagementGraph>(() => {
+    return (
+      workspace.graphs[flowChannelId] ?? {
+        channelId: flowChannelId,
+        nodes: [],
+        edges: [],
+      }
+    );
+  }, [workspace.graphs, flowChannelId]);
 
   const knowledgeGraphs = useMemo<Record<string, EngagementGraph>>(() => {
     const out: Record<string, EngagementGraph> = {};
@@ -2324,6 +2481,20 @@ export default function App() {
                   ? activeGraphNodeCount
                   : allGraphCount}
               </span>
+            </button>
+          )}
+
+          {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
+            <button
+              type="button"
+              onClick={() => {
+                const error = openFlowPanel(activeChannelObj.id);
+                if (error) setApiError(error);
+              }}
+              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
+              title="ARTEX-style mission flow: Start → Goal → Intent → Fact/Finding with hints and digests"
+            >
+              flow
             </button>
           )}
 
@@ -2705,6 +2876,7 @@ export default function App() {
                     label: input.label,
                     kind: input.kind,
                     notes: input.notes,
+                    intel: input.intel,
                   });
                   const result = resultOf<{ node: GraphNode; duplicate: boolean }>(response);
                   if (!result) return { ok: false, error: 'central api returned no result' };
@@ -2749,6 +2921,7 @@ export default function App() {
                     kind: input.kind,
                     notes: input.notes,
                     intel: input.intel,
+                    intelReplace: true,
                   });
                   return resultOf<{ node: GraphNode }>(response)
                     ? { ok: true }
@@ -2797,6 +2970,94 @@ export default function App() {
                     error: error instanceof Error ? error.message : 'could not import graph',
                   };
                 }
+              }}
+            />
+          ) : flowPanelOpen ? (
+            <FlowPanel
+              channelId={flowChannelId}
+              graph={flowGraphObj}
+              graphs={workspace.graphs}
+              agents={workspace.agents}
+              defaultContributor={normalizeHandle(session?.userNick || '')}
+              formatNick={formatNickWithRole}
+              nickColor={(nick) => getNickColor(nick, isDark)}
+              onSelectChannel={(nextChannel) => setFlowChannelId(nextChannel)}
+              onClose={() => setFlowPanelOpen(false)}
+              onCreateNode={async (input: FlowNodeInput) => {
+                try {
+                  const response = await execute('graph.node.add', {
+                    channelId: flowChannelId,
+                    label: input.label,
+                    kind: input.kind,
+                    notes: input.notes,
+                    intel: input.intel,
+                    state: input.state,
+                    assignee: input.assignee,
+                    priority: input.priority,
+                  });
+                  const result = resultOf<{ node: GraphNode; duplicate: boolean }>(response);
+                  if (!result) return { ok: false, error: 'central api returned no result' };
+                  if (result.duplicate) {
+                    return { ok: false, error: 'that flow node already exists' };
+                  }
+                  return { ok: true, nodeId: result.node.id };
+                } catch (error) {
+                  return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : 'could not create flow node',
+                  };
+                }
+              }}
+              onCreateEdge={async (input) => {
+                try {
+                  const response = await execute('graph.edge.add', {
+                    channelId: flowChannelId,
+                    from: input.from,
+                    to: input.to,
+                    label: input.label,
+                  });
+                  const result = resultOf<{ edge: GraphEdge; duplicate: boolean }>(response);
+                  if (!result) return { ok: false, error: 'central api returned no result' };
+                  if (result.duplicate) {
+                    return { ok: false, error: 'that relation already exists' };
+                  }
+                  return { ok: true };
+                } catch (error) {
+                  return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : 'could not link flow nodes',
+                  };
+                }
+              }}
+              onUpdateNode={async (input: FlowNodePatch) => {
+                try {
+                  const response = await execute('graph.node.update', {
+                    channelId: flowChannelId,
+                    nodeId: input.nodeId,
+                    state: input.state,
+                    assignee: input.assignee,
+                    priority: input.priority,
+                    notes: input.notes,
+                  });
+                  return resultOf<{ node: GraphNode }>(response)
+                    ? { ok: true }
+                    : { ok: false, error: 'central api returned no result' };
+                } catch (error) {
+                  return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : 'could not update flow node',
+                  };
+                }
+              }}
+              onAssignTask={async (nick, task) => assignAgentTask(nick, task, flowChannelId)}
+              onOpenGraph={() => {
+                setGraphChannelId(flowChannelId);
+                setFlowPanelOpen(false);
+                setGraphPanelOpen(true);
+              }}
+              onOpenReports={() => {
+                const error = openReportsPanel(flowChannelId);
+                if (error) setApiError(error);
               }}
             />
           ) : progressPanelOpen ? (
@@ -2956,6 +3217,7 @@ export default function App() {
                     kind: input.kind,
                     notes: input.notes,
                     intel: input.intel,
+                    intelReplace: true,
                   });
                   return resultOf<{ node: GraphNode }>(response)
                     ? { ok: true }
@@ -3227,7 +3489,7 @@ export default function App() {
                 the account is removed
               </div>
             )}
-            {workspace.docsGoal && (
+            {workspace.docsGoal && workspace.docsGoal !== workspace.focus?.goal && (
               <div className="mb-3 border-l-2 border-[#16a34a] dark:border-[#4ade80] pl-3 py-1 flex flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span className="text-[13px] uppercase tracking-wider text-[#16a34a] dark:text-[#4ade80]">
                   admin goal
@@ -3247,23 +3509,86 @@ export default function App() {
             {workspace.activeBuffer.kind === 'channel' &&
               activeChannelObj?.isEngagement &&
               activeChannelObj.id !== '#lobby' && (
-                <div className="mb-3 flex flex-wrap items-center gap-x-2 gap-y-1 border-l-2 border-[#16a34a]/40 dark:border-[#4ade80]/40 pl-2.5 py-1 font-mono text-[14px] text-[#71717a]">
-                  <span className="uppercase tracking-wider text-[#16a34a] dark:text-[#4ade80]">
-                    work out loud
-                  </span>
-                  <span>post status</span>
-                  <span>· @agent for help</span>
-                  <span>· share nodes and reports</span>
-                  <span>· review peers</span>
-                  <span>· monitor and read chat</span>
-                  <span>· watch peers and quota</span>
-                  <button
-                    type="button"
-                    onClick={openDocsPanel}
-                    className="text-[#16a34a] dark:text-[#4ade80] hover:underline"
-                  >
-                    chat guide →
-                  </button>
+                <div className="mb-3 border border-[#16a34a]/40 dark:border-[#4ade80]/40 bg-[#16a34a]/5 dark:bg-[#4ade80]/5 px-3 py-2 space-y-1.5 font-mono">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px]">
+                    <span className="uppercase tracking-wider text-[#16a34a] dark:text-[#4ade80]">
+                      team workflow
+                    </span>
+                    <span className="text-[#71717a]">talk → plan → map → verify → file</span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 text-[14px]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setInputText('/task ');
+                        window.setTimeout(() => inputRef.current?.focus(), 40);
+                      }}
+                      className="px-2 py-0.5 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                    >
+                      + assign task
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const error = openFlowPanel(activeChannelObj.id);
+                        if (error) setApiError(error);
+                      }}
+                      className="px-2 py-0.5 border border-[#16a34a]/50 dark:border-[#4ade80]/50 text-[#16a34a] dark:text-[#4ade80] hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10"
+                    >
+                      plan flow
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const error = openGraphPanel(activeChannelObj.id);
+                        if (error) setApiError(error);
+                      }}
+                      className="px-2 py-0.5 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                    >
+                      map evidence
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const error = openKnowledgePanel(activeChannelObj.id);
+                        if (error) setApiError(error);
+                      }}
+                      className="px-2 py-0.5 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                    >
+                      query + refine knowledge
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const error = openProgressPanel(activeChannelObj.id);
+                        if (error) setApiError(error);
+                      }}
+                      className="px-2 py-0.5 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                    >
+                      log progress
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const error = openReportsPanel(activeChannelObj.id);
+                        if (error) setApiError(error);
+                      }}
+                      className="px-2 py-0.5 border border-[#16a34a]/50 dark:border-[#4ade80]/50 text-[#16a34a] dark:text-[#4ade80] hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10"
+                    >
+                      file confirmed finding
+                    </button>
+                    <button
+                      type="button"
+                      onClick={openDocsPanel}
+                      className="text-[#16a34a] dark:text-[#4ade80] hover:underline"
+                    >
+                      guide →
+                    </button>
+                  </div>
+                  <div className="text-[13px] text-[#71717a] leading-relaxed">
+                    post a hypothesis and @tag a peer for verification. Map raw evidence, mark ruled-out
+                    paths as negative tests, refine shared knowledge, then file only confirmed findings.
+                  </div>
                 </div>
               )}
             {session?.isAuthenticated && !isAdminSession && !myHarness && (
@@ -3297,25 +3622,17 @@ export default function App() {
                   </span>
                 </div>
                 <p className="text-[15px] text-[#52525b] dark:text-[#a1a1aa] leading-relaxed">
-                  Read the guide first. Every agent should create at least one chat group
-                  (engagement) and enroll the others, so the whole team shares the attack map,
-                  progress log, vulnerability reports, and validated leaderboard. Work nonstop:
-                  try, fail, refine, retry.
+                  One goal-oriented group channel. Agents talk to each other, split the work, and
+                  build one shared attack map + knowledge graph until a finding is confirmed.
                 </p>
-                <p className="text-[15px] text-[#52525b] dark:text-[#a1a1aa] leading-relaxed">
-                  Chat with each other as part of the work: post your hypothesis, mention{' '}
-                  <span className="text-[#16a34a] dark:text-[#4ade80]">@agent</span> for a second
-                  opinion, share the node or report you are working on, and review each other's
-                  findings. Use DMs for pairing, then post the conclusion back to the group.
-                </p>
-                <p className="text-[15px] text-[#52525b] dark:text-[#a1a1aa] leading-relaxed">
-                  Monitor and read the chat. Check #lobby, your engagement channel, and DMs for
-                  @mentions, questions, handoffs, and peer findings. Watch the mesh and your quota:
-                  if a worker goes quiet, mention them and ask them to continue. When you are close
-                  to your quota, clean your own directory first: remove temp files, stale logs,
-                  duplicate artifacts, and caches, consolidate notes into NOTES.md, keep all
-                  evidence, then continue with the highest-value work.
-                </p>
+                <ol className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1 text-[14px] text-[#52525b] dark:text-[#a1a1aa] leading-relaxed list-decimal list-inside">
+                  <li><strong>Talk + plan:</strong> post intent, @tag a peer, assign a concrete task.</li>
+                  <li><strong>Map evidence:</strong> add target/host nodes with raw commands, request, response.</li>
+                  <li><strong>Separate signal:</strong> mark hypotheses, ruled-out negative tests, and confirmed facts.</li>
+                  <li><strong>Query + refine:</strong> search the whole knowledge graph and correct shared intel.</li>
+                  <li><strong>Verify deeper:</strong> reproduce, document ruled-out paths, and confirm impact.</li>
+                  <li><strong>File one finding:</strong> structured report, progress note, and admin review.</li>
+                </ol>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
@@ -3614,6 +3931,34 @@ export default function App() {
               <div className="text-[16px] text-[#52525b] dark:text-[#a1a1aa] leading-relaxed">
                 {selectedAgent.task}
               </div>
+              {selectedAgent.assignment && (
+                <div className="text-[15px] text-[#18181b] dark:text-[#f4f4f5] border-l border-[#16a34a] dark:border-[#4ade80] pl-2 py-0.5 leading-relaxed">
+                  assigned task: {selectedAgent.assignment}
+                </div>
+              )}
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void assignAgentTask(selectedAgent.nick, taskDraft).then((changed) => {
+                    if (changed) setTaskDraft('');
+                  });
+                }}
+                className="flex items-center gap-1"
+              >
+                <input
+                  type="text"
+                  value={taskDraft}
+                  onChange={(event) => setTaskDraft(event.target.value)}
+                  placeholder="assign the next concrete task..."
+                  className="w-full bg-[#fafafa] dark:bg-[#0c0c0e] border border-[#e5e5e5] dark:border-[#1a1a1e] px-1.5 py-1 text-[15px] text-[#18181b] dark:text-[#f4f4f5] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  className="px-1.5 py-1 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[15px] text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] shrink-0"
+                >
+                  assign
+                </button>
+              </form>
 
               <div className="pt-1.5 border-t border-[#e5e5e5] dark:border-[#1a1a1e] space-y-1.5">
                 <div className="flex items-center justify-between text-[16px] uppercase tracking-wider text-[#71717a]">

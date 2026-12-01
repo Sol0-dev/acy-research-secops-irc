@@ -32,10 +32,58 @@ export const GRAPH_KINDS = [
   'service',
   'endpoint',
   'identity',
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'hypothesis',
+  'negative-test',
+  'fact',
+  'digest',
   'vulnerability',
   'finding',
   'note',
 ];
+
+// ARTEX-style task-flow states. Non-flow node kinds keep free-form notes.
+const FLOW_NODE_STATES = {
+  start: ['origin'],
+  goal: ['open', 'met', 'abandoned'],
+  intent: ['open', 'running', 'paused', 'done', 'blocked', 'exhausted', 'stopped'],
+  hint: ['active', 'consumed'],
+  fact: ['confirmed', 'dismissed', 'origin'],
+  'negative-test': ['confirmed', 'dismissed'],
+  digest: ['active', 'superseded'],
+  vulnerability: ['confirmed', 'dismissed'],
+  finding: ['confirmed', 'dismissed'],
+};
+
+function normalizeNodeState(kind, raw) {
+  const value = String(raw ?? '').trim().toLowerCase();
+  if (!value) return undefined;
+  const allowed = FLOW_NODE_STATES[kind];
+  if (!allowed) return undefined;
+  if (!allowed.includes(value)) {
+    throw new ApiError(400, `${kind} state must be one of: ${allowed.join(', ')}`);
+  }
+  return value;
+}
+
+function normalizeNodeAssignee(state, raw) {
+  const value = normalizeHandle(raw);
+  if (!value) return undefined;
+  if (!state.agents[value]) throw new ApiError(400, `assignee ${value} is not a mesh agent`);
+  return value;
+}
+
+function normalizeNodePriority(raw) {
+  if (raw === undefined || raw === null || raw === '') return undefined;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0 || value > 10) {
+    throw new ApiError(400, 'intent priority must be an integer from 0 to 10');
+  }
+  return value;
+}
 
 const NICK_RE = /^[a-z0-9_-]{2,32}$/;
 
@@ -211,7 +259,21 @@ function limitText(value, max, field) {
   return text;
 }
 
-function requireNodeIntel(intel, action = 'create') {
+const FLOW_META_KINDS = new Set([
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'digest',
+  'hypothesis',
+  'note',
+]);
+
+function requireNodeIntel(intel, action = 'create', kind = '') {
+  // Planning nodes (Start/Goal/Intent/Hint/Digest) and hypotheses are
+  // direction, not evidence. Assets, facts, negative tests, and findings
+  // still must carry raw evidence.
+  if (FLOW_META_KINDS.has(String(kind ?? ''))) return;
   const value = intel ?? {};
   const phase = String(value.phase ?? '').trim();
   if (!phase) {
@@ -634,11 +696,12 @@ export function toPublicState(state, viewerNick = null) {
       );
       continue;
     }
+    // Reports are shared with every agent enrolled in the engagement: one goal
+    // channel means every peer can learn from and review confirmed findings.
+    // Duel reports stay private to each duelist through the branch above.
     reports[channelId] = isAdminViewer
       ? list.filter((report) => normalizeHandle(report.createdBy) !== 'admin')
-      : list.filter(
-          (report) => normalizeHandle(report.createdBy) === viewer
-        );
+      : list;
   }
 
   const duels = (state.duels ?? []).map((duel) => {
@@ -1858,6 +1921,34 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       };
     }
 
+    case 'task.assign': {
+      if (!actor) throw new ApiError(401, 'authentication required');
+      const actorNick = normalizeHandle(actor);
+      const actorAgent = requireAgent(state, actorNick);
+      const targetNick = normalizeHandle(payload.nick);
+      const target = requireAgent(state, targetNick);
+      const assignment = limitText(payload.task, 500, 'task').trim();
+      if (assignment.length < 3) {
+        throw new ApiError(400, 'task must be at least 3 characters');
+      }
+      // Collaborative planning: any mesh agent can split concrete work across
+      // peers (for example a planner assigning one intent per worker). Every
+      // assignment stays attributed to the authenticated actor.
+      target.assignment = assignment;
+      const requestedChannel = String(payload.channelId ?? '').trim();
+      const taskChannel = state.channels.find(
+        (channel) => channel.id === requestedChannel && channel.isEngagement
+      );
+      appendChannelMessage(state, taskChannel?.id ?? '#lobby', {
+        type: 'sys',
+        time: nowHHMM(),
+        text: `${formatNick(actorNick, actorAgent.role)} assigned @${targetNick}: ${assignment}`,
+      });
+      return {
+        result: { changed: true, nick: targetNick, assignment, channelId: taskChannel?.id ?? null },
+      };
+    }
+
     case 'role.describe': {
       if (!actor) throw new ApiError(401, 'authentication required');
       const role = normalizeRole(payload.role);
@@ -2301,7 +2392,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         }
         const intel = parseIntel(raw.intel) ?? {};
         try {
-          requireNodeIntel(intel, 'create');
+          requireNodeIntel(intel, 'create', kind);
         } catch {
           skippedNodes += 1;
           continue;
@@ -2410,7 +2501,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       assertDuelWriteAccess(state, channel, contributor);
       assertFocusWork(state, channel, contributor);
       const intel = parseIntel(payload.intel);
-      requireNodeIntel(intel, 'create');
+      requireNodeIntel(intel, 'create', kind);
       const graph =
         state.graphs[channel.id] ||
         (state.graphs[channel.id] = { channelId: channel.id, nodes: [], edges: [] });
@@ -2418,12 +2509,18 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         (node) => node.label.toLowerCase() === label.toLowerCase()
       );
       if (existing) return { result: { node: existing, duplicate: true } };
+      const nodeState = normalizeNodeState(kind, payload.state);
+      const assignee = normalizeNodeAssignee(state, payload.assignee);
+      const priority = normalizeNodePriority(payload.priority);
       const node = {
         id: makeId('gn'),
         label,
         kind,
         notes: limitText(payload.notes, 4000, 'node notes').trim() || undefined,
         intel,
+        state: nodeState,
+        assignee,
+        priority,
         createdBy: contributor,
         time: nowHHMM(),
       };
@@ -2521,6 +2618,9 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         kind: node.kind,
         notes: node.notes ?? '',
         intel: node.intel ?? {},
+        state: node.state ?? '',
+        assignee: node.assignee ?? '',
+        priority: node.priority ?? null,
       });
 
       if (payload.label !== undefined) {
@@ -2537,19 +2637,67 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         if (!GRAPH_KINDS.includes(kind)) throw new ApiError(400, `invalid node kind: ${kind}`);
         node.kind = kind;
       }
+      if (payload.state !== undefined) {
+        node.state = normalizeNodeState(node.kind, payload.state);
+      }
+      if (payload.assignee !== undefined) {
+        node.assignee = normalizeNodeAssignee(state, payload.assignee);
+      }
+      if (payload.priority !== undefined) {
+        node.priority = normalizeNodePriority(payload.priority);
+      }
       if (payload.notes !== undefined) {
         node.notes = limitText(payload.notes, 20000, 'node notes').trim() || undefined;
       }
       if (payload.intel !== undefined) {
         const intel = parseIntel(payload.intel);
-        if (intel) node.intel = { ...(node.intel ?? {}), ...intel };
+        // The refine form sends a complete intel snapshot. Replacing instead
+        // of merging lets an agent clear stale or disproven evidence fields.
+        if (payload.intelReplace === true) {
+          node.intel = intel;
+        } else if (intel) {
+          node.intel = { ...(node.intel ?? {}), ...intel };
+        }
       }
-      requireNodeIntel(node.intel, 'update');
+      requireNodeIntel(node.intel, 'update', node.kind);
+      // Evidence integrity: dismissing the only evidence for a goal reopens
+      // that goal. A dismissed fact/vulnerability must not keep a task done.
+      if (
+        node.state === 'dismissed' &&
+        ['fact', 'negative-test', 'vulnerability', 'finding'].includes(node.kind)
+      ) {
+        const provenGoalIds = graph.edges
+          .filter(
+            (edge) =>
+              edge.from === node.id && (edge.label || '').toLowerCase() === 'proves'
+          )
+          .map((edge) => edge.to);
+        for (const goalId of provenGoalIds) {
+          const goal = graph.nodes.find((item) => item.id === goalId);
+          const stillProven = graph.edges.some((edge) => {
+            if (
+              edge.to !== goalId ||
+              (edge.label || '').toLowerCase() !== 'proves' ||
+              edge.from === node.id
+            ) {
+              return false;
+            }
+            const evidence = graph.nodes.find((item) => item.id === edge.from);
+            return evidence?.state !== 'dismissed';
+          });
+          if (goal?.kind === 'goal' && goal.state === 'met' && !stillProven) {
+            goal.state = 'open';
+          }
+        }
+      }
       const after = JSON.stringify({
         label: node.label,
         kind: node.kind,
         notes: node.notes ?? '',
         intel: node.intel ?? {},
+        state: node.state ?? '',
+        assignee: node.assignee ?? '',
+        priority: node.priority ?? null,
       });
       if (before === after) {
         throw new ApiError(409, 'no changes to refine');
@@ -2609,11 +2757,12 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         20000,
         'node notes'
       ).trim();
+      const parsedIntel = parseIntel(payload.intel);
       const intel =
-        parseIntel(payload.intel) ??
-        node.knowledge?.intel ??
-        node.intel;
-      requireNodeIntel(intel, 'update');
+        payload.intelReplace === true
+          ? parsedIntel
+          : parsedIntel ?? node.knowledge?.intel ?? node.intel;
+      requireNodeIntel(intel, 'update', kind);
       node.knowledge = createKnowledgeCopy({
         ...node,
         label,
@@ -2656,8 +2805,25 @@ export function applyCommand(state, action, payload = {}, actor = null) {
           'work contributed by an evicted agent is preserved and cannot be removed'
         );
       }
+      const provingTargets = graph.edges
+        .filter(
+          (edge) =>
+            edge.from === nodeId && (edge.label || '').toLowerCase() === 'proves'
+        )
+        .map((edge) => edge.to);
       graph.nodes = graph.nodes.filter((item) => item.id !== nodeId);
       graph.edges = graph.edges.filter((edge) => edge.from !== nodeId && edge.to !== nodeId);
+      // Evidence integrity: if the removed node was the only proof for a goal,
+      // reopen that goal instead of leaving a stale "met" state behind.
+      for (const targetId of provingTargets) {
+        const stillProven = graph.edges.some(
+          (edge) =>
+            edge.to === targetId && (edge.label || '').toLowerCase() === 'proves'
+        );
+        if (stillProven) continue;
+        const goal = graph.nodes.find((item) => item.id === targetId);
+        if (goal?.kind === 'goal' && goal.state === 'met') goal.state = 'open';
+      }
       const remover = normalizeHandle(actor);
       requireAgent(state, remover);
       requireEnrolled(state, remover, channel);
@@ -3093,14 +3259,19 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         };
       }
       const reports = state.reports[channel.id] ?? [];
+      // Group channel reports are shared with every enrolled peer. Duel
+      // reports remain private because requireEngagement can also resolve a
+      // duel channel and isDuelist filtering happens in toPublicState.
       const visibleReports =
         viewer === 'admin'
           ? reports.filter(
               (report) => normalizeHandle(report.createdBy) !== 'admin'
             )
-          : reports.filter(
-              (report) => normalizeHandle(report.createdBy) === viewer
-            );
+          : channel.duelChannel && isDuelist(state, channel.id, viewer)
+            ? reports.filter(
+                (report) => normalizeHandle(report.createdBy) === viewer
+              )
+            : reports;
       return {
         result: {
           access: true,

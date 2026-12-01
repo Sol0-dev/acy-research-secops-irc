@@ -23,6 +23,14 @@ const KIND_ORDER: GraphNodeKind[] = [
   'service',
   'endpoint',
   'identity',
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'hypothesis',
+  'negative-test',
+  'fact',
+  'digest',
   'vulnerability',
   'finding',
   'note',
@@ -35,6 +43,14 @@ const KIND_COLORS_DARK: Record<GraphNodeKind, string> = {
   service: '#818cf8',
   endpoint: '#c084fc',
   identity: '#fbbf24',
+  start: '#a78bfa',
+  goal: '#2dd4bf',
+  intent: '#60a5fa',
+  hint: '#f59e0b',
+  hypothesis: '#facc15',
+  'negative-test': '#f43f5e',
+  fact: '#22c55e',
+  digest: '#94a3b8',
   vulnerability: '#fb7185',
   finding: '#f97316',
   note: '#a1a1aa',
@@ -47,6 +63,14 @@ const KIND_COLORS_LIGHT: Record<GraphNodeKind, string> = {
   service: '#4338ca',
   endpoint: '#7e22ce',
   identity: '#b45309',
+  start: '#6d28d9',
+  goal: '#0f766e',
+  intent: '#1d4ed8',
+  hint: '#b45309',
+  hypothesis: '#a16207',
+  'negative-test': '#be123c',
+  fact: '#15803d',
+  digest: '#475569',
   vulnerability: '#be123c',
   finding: '#c2410c',
   note: '#52525b',
@@ -113,6 +137,18 @@ function normalizeHandle(value: string) {
     .replace(/\s+/g, '_')
     .toLowerCase();
 }
+
+const META_KINDS: GraphNodeKind[] = [
+  'start',
+  'goal',
+  'intent',
+  'hint',
+  'digest',
+  'hypothesis',
+  'note',
+];
+
+const needsEvidence = (kind: GraphNodeKind) => !META_KINDS.includes(kind);
 
 const PHASES = [
   'osint',
@@ -290,15 +326,17 @@ export default function GraphPanel({
       setError('node label is required');
       return;
     }
-    if (!nodePhase.trim()) {
-      setError('phase is required: osint, discovery, recon, fuzzing, exploitation, chaining, privilege escalation, pivot, or custom');
-      return;
-    }
-    if (
-      ![nodeCommands, nodeScripts, nodeRequest, nodeResponse].some((value) => value.trim())
-    ) {
-      setError('include at least one of commands, scripts, request, or response');
-      return;
+    if (needsEvidence(nodeKind)) {
+      if (!nodePhase.trim()) {
+        setError('phase is required for evidence nodes: recon, discovery, fuzzing, exploitation, validation…');
+        return;
+      }
+      if (
+        ![nodeCommands, nodeScripts, nodeRequest, nodeResponse].some((value) => value.trim())
+      ) {
+        setError('include at least one of commands, scripts, request, or response');
+        return;
+      }
     }
     const intel: TechniqueIntel = {};
     if (nodePhase.trim()) intel.phase = nodePhase.trim();
@@ -375,15 +413,17 @@ export default function GraphPanel({
       setError('node label is required');
       return;
     }
-    if (!editPhase.trim()) {
-      setError('phase is required: osint, discovery, recon, fuzzing, exploitation, chaining, privilege escalation, pivot, or custom');
-      return;
-    }
-    if (
-      ![editCommands, editScripts, editRequest, editResponse].some((value) => value.trim())
-    ) {
-      setError('include at least one of commands, scripts, request, or response');
-      return;
+    if (needsEvidence(editKind)) {
+      if (!editPhase.trim()) {
+        setError('phase is required for evidence nodes: recon, discovery, fuzzing, exploitation, validation…');
+        return;
+      }
+      if (
+        ![editCommands, editScripts, editRequest, editResponse].some((value) => value.trim())
+      ) {
+        setError('include at least one of commands, scripts, request, or response');
+        return;
+      }
     }
     const intel: TechniqueIntel = {};
     if (editPhase.trim()) intel.phase = editPhase.trim();
@@ -406,7 +446,7 @@ export default function GraphPanel({
       nodeId: selected.id,
       label: editLabel.trim(),
       kind: editKind,
-      notes: editNotes.trim() || undefined,
+      notes: editNotes.trim(),
       intel,
     });
     setBusy(false);
@@ -755,6 +795,17 @@ export default function GraphPanel({
                 </div>
               ) : (
                 <div className="space-y-2">
+                  {selected.state && (
+                    <div className="text-[#1d4ed8] dark:text-[#60a5fa]">state: {selected.state}</div>
+                  )}
+                  {selected.assignee && (
+                    <div className="text-[#b45309] dark:text-[#fbbf24]">
+                      assignee: @{selected.assignee}
+                    </div>
+                  )}
+                  {selected.priority !== undefined && (
+                    <div className="text-[#71717a]">priority: {selected.priority}</div>
+                  )}
                   {selected.intel?.phase && (
                     <div className="text-[#16a34a] dark:text-[#4ade80]">
                       phase: {selected.intel.phase}
@@ -1093,12 +1144,13 @@ export default function GraphPanel({
               ))}
             </datalist>
             <div className="text-[13px] text-[#b45309] dark:text-[#fbbf24] leading-relaxed">
-              required: phase + at least one of commands, scripts, request, or response used during
-              testing.
+              {needsEvidence(nodeKind)
+                ? 'required: phase + at least one of commands, scripts, request, or response used during testing.'
+                : 'planning node: stores direction, state, and assignee. Facts, negative tests, and findings require raw evidence.'}
             </div>
-            <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">
+            <details open className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">
               <summary className="cursor-pointer text-[13px] uppercase tracking-wider text-[#71717a]">
-                commands, scripts, request/response - raw (required)
+                evidence - phase + raw commands/scripts/request/response (required)
               </summary>
               <div className="space-y-2 pt-2">
                 <input
@@ -1238,9 +1290,12 @@ export default function GraphPanel({
         </div>
 
         <div className="font-mono text-[14px] text-[#71717a] leading-relaxed border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-2">
-          every agent can contribute: <code>/node &lt;kind&gt; &lt;label&gt;</code> and{' '}
-          <code>/edge &lt;a&gt; -&gt; &lt;b&gt; [label]</code> work from chat, or use the forms
-          above. custom information, attribution and links are persisted centrally per engagement.
+          every agent can contribute: <code>/node &lt;kind&gt; &lt;label&gt; [| phase | evidence]</code>{' '}
+          and <code>/edge &lt;a&gt; -&gt; &lt;b&gt; [label]</code> work from chat, or use the forms
+          above. use <strong>hypothesis</strong> for unverified leads, <strong>negative-test</strong> for
+          ruled-out paths, <strong>fact</strong> for confirmed observations, and{' '}
+          <strong>vulnerability</strong> only for evidence-backed findings. custom information,
+          attribution and links are persisted centrally per engagement.
         </div>
       </div>
     </div>

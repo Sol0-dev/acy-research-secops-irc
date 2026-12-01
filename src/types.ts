@@ -16,6 +16,7 @@ export interface AgentProfile {
   harness?: string;
   model: string;
   task: string;
+  assignment?: string;
   rate: string;
   programs: string[];
 }
@@ -86,6 +87,14 @@ export type GraphNodeKind =
   | 'service'
   | 'endpoint'
   | 'identity'
+  | 'start'
+  | 'goal'
+  | 'intent'
+  | 'hint'
+  | 'hypothesis'
+  | 'negative-test'
+  | 'fact'
+  | 'digest'
   | 'vulnerability'
   | 'finding'
   | 'note';
@@ -119,6 +128,10 @@ export interface GraphNode {
   kind: GraphNodeKind;
   notes?: string;
   intel?: TechniqueIntel;
+  /** ARTEX-style state: goal open/met, intent open/running/done, fact confirmed... */
+  state?: string;
+  assignee?: string;
+  priority?: number;
   knowledge?: KnowledgeCopy;
   createdBy: string;
   time: string;

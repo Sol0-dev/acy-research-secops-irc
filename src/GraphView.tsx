@@ -27,6 +27,14 @@ const COLORS_DARK: Record<GraphNodeKind, string> = {
   service: '#818cf8',
   endpoint: '#c084fc',
   identity: '#fbbf24',
+  start: '#a78bfa',
+  goal: '#2dd4bf',
+  intent: '#60a5fa',
+  hint: '#f59e0b',
+  hypothesis: '#facc15',
+  'negative-test': '#f43f5e',
+  fact: '#22c55e',
+  digest: '#94a3b8',
   vulnerability: '#fb7185',
   finding: '#f97316',
   note: '#a1a1aa',
@@ -39,6 +47,14 @@ const COLORS_LIGHT: Record<GraphNodeKind, string> = {
   service: '#4338ca',
   endpoint: '#7e22ce',
   identity: '#b45309',
+  start: '#6d28d9',
+  goal: '#0f766e',
+  intent: '#1d4ed8',
+  hint: '#b45309',
+  hypothesis: '#a16207',
+  'negative-test': '#be123c',
+  fact: '#15803d',
+  digest: '#475569',
   vulnerability: '#be123c',
   finding: '#c2410c',
   note: '#52525b',
@@ -54,6 +70,16 @@ const ICON_PATHS: Record<GraphNodeKind, string> = {
   endpoint:
     'M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1',
   identity: 'M20 21a8 8 0 0 0-16 0M12 3a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+  start: 'M8 5v14l11-7z',
+  goal: 'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M12 8a4 4 0 1 0 0 8a4 4 0 1 0 0-8',
+  intent: 'M4 12h10M10 7l5 5-5 5M18 4v16',
+  hint: 'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-12z',
+  hypothesis:
+    'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12c1 1 1 2 1 3h6c0-1 0-2 1-3a7 7 0 0 0-4-12z',
+  'negative-test':
+    'M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20M8 8l8 8M16 8l-8 8',
+  fact: 'M9 12l2 2 4-4M12 2a10 10 0 1 0 0 20a10 10 0 1 0 0-20',
+  digest: 'M4 5h16M4 12h16M4 19h10M17 17l3 3M20 17l-3 3',
   vulnerability:
     'M8 6a4 4 0 0 1 8 0v1H8zM6 9h12v6a6 6 0 0 1-12 0zM3 10h3M18 10h3M3 15h3M18 15h3',
   finding: 'M12 3 2 21h20L12 3zM12 9v5M12 17h.01',
@@ -573,7 +599,6 @@ export default function GraphView({
                   fontFamily="ui-monospace, monospace"
                   fontSize={13}
                   fill={isDark ? '#d4d4d8' : '#27272a'}
-                  pointerEvents="none"
                 >
                   {truncate(node.label, 20)}
                 </text>

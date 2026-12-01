@@ -10,7 +10,8 @@ services:
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
-      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb']
+      # MariaDB 11.x renamed the old --innodb test to --innodb_initialized.
+      test: ['CMD', 'healthcheck.sh', '--connect', '--innodb_initialized']
       interval: 5s
       timeout: 5s
       retries: 20
