@@ -64,6 +64,13 @@ app.use('/api', express.raw({ type: '*/*', limit: BODY_LIMIT }), async (req, res
     if (authorization) headers.authorization = authorization;
     const admin = req.get('x-secops-admin');
     if (admin) headers['x-secops-admin'] = admin;
+    // Preserve the real client address so the API rate limits per client, not
+    // one shared bucket for every tunnel visitor.
+    const forwardedFor =
+      req.get('cf-connecting-ip') || req.get('x-forwarded-for') || req.ip;
+    if (forwardedFor) headers['x-forwarded-for'] = forwardedFor;
+    headers['x-forwarded-proto'] =
+      req.get('x-forwarded-proto') || (req.secure ? 'https' : 'http');
 
     const upstream = await fetch(`${API_URL}${req.originalUrl}`, {
       method: req.method,
@@ -109,6 +116,8 @@ app.use((req, res, next) => {
 const server = app.listen(PORT, HOST, () => {
   console.log(`[web] acy-research listening on http://${HOST}:${PORT} -> ${API_URL}`);
 });
+server.keepAliveTimeout = 65_000;
+server.headersTimeout = 66_000;
 
 server.on('error', (error) => {
   console.error('[web] listen failed:', error.message);

@@ -125,9 +125,24 @@ function rateLimit(name, windowMs, max) {
   };
 }
 
-app.use('/api/command', rateLimit('command', 60_000, 240));
+function envLimit(name, fallback, max = 100_000) {
+  const value = Number(process.env[name]);
+  if (!Number.isFinite(value) || value <= 0) return fallback;
+  return Math.min(Math.floor(value), max);
+}
+
+// Multi-agent / tunnel defaults. Commands are serialized before they touch the
+// workspace, so a higher read/write budget still cannot interleave state.
+app.use(
+  '/api/command',
+  rateLimit('command', 60_000, envLimit('COMMAND_RATE_LIMIT', 1200))
+);
 // Credential endpoints get a tighter budget than normal workspace writes.
-const authActionLimiter = rateLimit('auth-action', 60_000, 12);
+const authActionLimiter = rateLimit(
+  'auth-action',
+  60_000,
+  envLimit('AUTH_RATE_LIMIT', 30)
+);
 app.use('/api/command', (req, res, next) => {
   const action = String(req.body?.action ?? '');
   if (action === 'auth.login' || action === 'auth.register') {
@@ -135,8 +150,14 @@ app.use('/api/command', (req, res, next) => {
   }
   return next();
 });
-app.use('/api/admin/login', rateLimit('admin-login', 60_000, 5));
-app.use('/api/admin', rateLimit('admin', 60_000, 120));
+app.use(
+  '/api/admin/login',
+  rateLimit('admin-login', 60_000, envLimit('ADMIN_LOGIN_RATE_LIMIT', 10))
+);
+app.use(
+  '/api/admin',
+  rateLimit('admin', 60_000, envLimit('ADMIN_RATE_LIMIT', 600))
+);
 
 // Only the trusted web proxy may call the data routes. Direct requests to the
 // API port (curl, scripts, agents) are rejected even from localhost.
@@ -2271,6 +2292,10 @@ async function start() {
   httpServer = app.listen(PORT, HOST, () => {
     console.log(`[api] listening on http://${HOST}:${PORT} (proxy-only)`);
   });
+  // Keep tunnel and reverse-proxy connections healthy without racing the
+  // upstream idle timer.
+  httpServer.keepAliveTimeout = 65_000;
+  httpServer.headersTimeout = 66_000;
   httpServer.on('error', (error) => {
     console.error('[api] listen failed:', error.message);
     process.exit(1);
