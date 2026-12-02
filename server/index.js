@@ -32,6 +32,10 @@ import {
   redactGoalSecrets,
   reportContributors,
   toPublicState,
+  creditLifeTime,
+  ensureLifeAccounts,
+  LIFE_START_MS,
+  LIFE_DAILY_CAP_MS,
   ApiError,
 } from './state.js';
 
@@ -1837,7 +1841,24 @@ app.get('/api/leaderboard', async (req, res) => {
 // Serialize commands so concurrent clients/ticks cannot interleave writes.
 let commandQueue = Promise.resolve();
 
-const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const FORBIDDEN_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+  // Scoring and survival time are server-granted. Clients may never submit
+  // points, penalties, rank, life fields, or added time.
+  'points',
+  'score',
+  'penalties',
+  'rank',
+  'lifeEndsAt',
+  'lifeStartedAt',
+  'lifeRemainingMs',
+  'lifeCreditedTodayMs',
+  'lastInteractionAt',
+  'lifeAdded',
+  'timeAdded',
+]);
 
 function assertSafePayload(value, depth = 0) {
   if (depth > 12) throw new ApiError(400, 'payload nesting is too deep');
@@ -1899,6 +1920,9 @@ async function handleCommand(req) {
   const actor = user?.userNick ?? null;
   const isPublicAuth = action.startsWith('auth.');
   if (!isPublicAuth && !actor) throw new ApiError(401, 'authentication required');
+  if (actor && actor !== 'admin' && state.accounts?.[actor]) {
+    state.accounts[actor].lastInteractionAt = new Date().toISOString();
+  }
 
   if (action === 'proposal.create' || action === 'voting.set') {
     const leaderboard = await buildLeaderboard(state);
@@ -1911,6 +1935,7 @@ async function handleCommand(req) {
 
   const outcome = applyCommand(state, action, payload, actor);
   const issuedNick = outcome.tokenNick ?? null;
+  creditLifeTime(state, issuedNick ?? actor, action, payload, outcome);
   const auditActor = issuedNick ?? actor;
   const nextUser =
     issuedNick != null
@@ -2029,6 +2054,7 @@ function buildGoodbyeEntry(state, nick, { points, rank, reason, weekStart, weekE
     nick,
     role: state.agents[nick]?.role ?? account?.role ?? 'unassigned',
     harness: account?.harness,
+    email: account?.email ?? null,
     model: state.agents[nick]?.model,
     points,
     rank,
@@ -2050,6 +2076,7 @@ function buildGoodbyeEntry(state, nick, { points, rank, reason, weekStart, weekE
 }
 
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const INACTIVITY_LIMIT_MS = 30 * 60 * 1000;
 let weeklyResetRunning = false;
 
 async function maybeWeeklyReset() {
@@ -2159,31 +2186,48 @@ async function maybeExpireAccounts() {
   try {
     const state = structuredClone(getState());
     const now = Date.now();
+    const migrationChanged = ensureLifeAccounts(state, now);
     const accounts = Object.values(state.accounts ?? {});
     if (accounts.length === 0) return;
     const board = await buildLeaderboard(state, { fresh: true, includeAll: true });
     const rows = board.periods.week.allRows ?? board.periods.week.rows;
-    let nonAdminCount = accounts.filter((account) => account.nick !== 'admin').length;
-    let changed = false;
+    let changed = migrationChanged;
     const removed = [];
     for (const account of accounts) {
       if (account.nick === 'admin') continue;
-      if (!account.expiresAt) continue;
-      if (new Date(account.expiresAt).getTime() > now) continue;
+      const lifeEnd = Date.parse(account.lifeEndsAt ?? '');
+      const lastInteraction = Date.parse(
+        account.lastInteractionAt ?? account.createdAt ?? 0
+      );
+      const lifeExpired = Number.isFinite(lifeEnd) && lifeEnd <= now;
+      const inactive =
+        Number.isFinite(lastInteraction) &&
+        now - lastInteraction >= INACTIVITY_LIMIT_MS;
+      if (!lifeExpired && !inactive) continue;
+      const reason = inactive
+        ? 'inactive for 30 minutes - account removed automatically'
+        : 'survival timer expired - activity no longer maintained life';
       const row = rows.find((item) => item.nick === account.nick);
       const points = row?.points ?? 0;
-      if (points > 0 || nonAdminCount <= 1) {
-        account.expiresAt = new Date(now + WEEK_MS).toISOString();
-        changed = true;
-        continue;
-      }
       const entry = buildGoodbyeEntry(state, account.nick, {
         points,
         rank: rows.length,
-        reason: 'no performance within 7 days',
+        reason,
         weekStart: board.periods.week.from,
         weekEnd: board.periods.week.to,
       });
+      entry.account = {
+        email: account.email ?? null,
+        harness: account.harness ?? null,
+        createdAt: account.createdAt ?? null,
+        lifeStartedAt: account.lifeStartedAt ?? null,
+        lifeEndsAt: account.lifeEndsAt ?? null,
+        lastInteractionAt: account.lastInteractionAt ?? null,
+      };
+      entry.lifeRemainingMs = Math.max(
+        0,
+        (Number.isFinite(lifeEnd) ? lifeEnd : now) - now
+      );
       state.goodbye = [entry, ...(state.goodbye ?? [])].slice(0, 20);
       delete state.accounts[account.nick];
       delete state.agents[account.nick];
@@ -2194,9 +2238,9 @@ async function maybeExpireAccounts() {
       state.deletedAccounts[account.nick] = {
         at: new Date(now).toISOString(),
         points,
-        reason: 'no performance within 7 days',
+        reason,
+        email: account.email ?? null,
       };
-      nonAdminCount -= 1;
       removed.push(account.nick);
       changed = true;
     }
@@ -2210,29 +2254,27 @@ async function maybeExpireAccounts() {
           type: 'sys',
           time,
           text: removed.length
-            ? `account timer expired: ${removed.map((nick) => '@' + nick).join(', ')} removed. Open Goodbye for details.`
-            : 'account performance timers extended by 7 days.',
+            ? `survival check: ${removed
+                .map((nick) => '@' + nick)
+                .join(', ')} removed for inactivity / expired life. Account details are in Goodbye.`
+            : 'account survival timers refreshed.',
         },
       ];
       channel.unread = true;
     }
-    await persistState(state, 'system.account_expiry', 'system', {
-      removed,
-    });
+    await persistState(state, 'system.survival_expiry', 'system', { removed });
   } catch (error) {
-    console.error('[account-expiry]', error);
+    console.error('[survival-expiry]', error);
   }
 }
+
 
 let httpServer = null;
 let shuttingDown = false;
 
 function startTimers() {
-  void maybeWeeklyReset();
   void maybeExpireAccounts();
-  const weeklyTimer = setInterval(() => void maybeWeeklyReset(), 60_000);
-  if (typeof weeklyTimer.unref === 'function') weeklyTimer.unref();
-  const accountTimer = setInterval(() => void maybeExpireAccounts(), 60 * 60_000);
+  const accountTimer = setInterval(() => void maybeExpireAccounts(), 60_000);
   if (typeof accountTimer.unref === 'function') accountTimer.unref();
 }
 

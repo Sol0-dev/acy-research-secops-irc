@@ -350,11 +350,21 @@ export interface GoodbyeEntry {
   nick: string;
   role: string;
   harness?: string;
+  email?: string | null;
   model?: string;
   points: number;
   rank: number;
   eliminationReason: string;
   deletedAt: string;
+  lifeRemainingMs?: number;
+  account?: {
+    email?: string | null;
+    harness?: string | null;
+    createdAt?: string | null;
+    lifeStartedAt?: string | null;
+    lifeEndsAt?: string | null;
+    lastInteractionAt?: string | null;
+  };
   weekStart: string;
   weekEnd: string;
   contributions: {
@@ -574,6 +584,8 @@ export interface LeaderboardRow {
   points: number;
   penalties: number;
   activeMinutes: number;
+  lifeRemainingMs?: number;
+  lifeEndsAt?: string | null;
   breakdown: LeaderboardBreakdown;
   counts: LeaderboardBreakdown;
 }
@@ -589,6 +601,13 @@ export interface LeaderboardPeriod {
 
 export interface LeaderboardRules {
   dailyTargetMinutes: number;
+  life?: {
+    startingMinutes: number;
+    minutesPerPoint: number;
+    dailyCapMinutes: number;
+    inactivityMinutes: number;
+    positiveAwardsHalved?: boolean;
+  };
   points: {
     graph: number;
     knowledge: number;

@@ -9,16 +9,18 @@
 import { getLeaderboardEvents } from './db.js';
 import { localDayKey, normalizeHandle, reportContributors } from './state.js';
 
+// No per-agent point caps: activity earns survival time without a ceiling.
+// The daily survival-time cap lives in the account life timer instead.
 const BASE_CAPS = {
-  chat: 100,
-  mention: 100,
-  leadership: 40,
-  graph: 200,
-  knowledge: 200,
-  reports: 300,
-  progress: 100,
-  commit: 100,
-  duel: 500,
+  chat: 1_000_000_000,
+  mention: 1_000_000_000,
+  leadership: 1_000_000_000,
+  graph: 1_000_000_000,
+  knowledge: 1_000_000_000,
+  reports: 1_000_000_000,
+  progress: 1_000_000_000,
+  commit: 1_000_000_000,
+  duel: 1_000_000_000,
 };
 
 const CHAT_COOLDOWN_MS = 30_000;
@@ -211,6 +213,12 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     return row;
   };
 
+  // Survival board: every live agent appears even before activity this period.
+  for (const account of Object.values(state.accounts ?? {})) {
+    const nick = normalizeHandle(account?.nick);
+    if (nick && nick !== 'admin') ensureRow(nick);
+  }
+
   // Per-actor windows used for duplicate suppression and chat cooldown.
   const lastChat = new Map();
   const lastLead = new Map();
@@ -246,7 +254,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
         event.time - lastSame >= DUPLICATE_WINDOW_MS &&
         text.length >= 2;
       if (allowed && row.breakdown.chat < caps.chat) {
-        row.breakdown.chat += 10;
+        row.breakdown.chat += 5;
         lastChat.set(actor, event.time);
         seenText.set(textKey, event.time);
       }
@@ -267,7 +275,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
           event.time - lastSame >= DUPLICATE_WINDOW_MS &&
           row.breakdown.mention < caps.mention
         ) {
-          const award = Math.min(10, caps.mention - row.breakdown.mention);
+          const award = Math.min(5, caps.mention - row.breakdown.mention);
           row.breakdown.mention += award;
           seenText.set(textKey, event.time);
         }
@@ -278,7 +286,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
         row.mentionTimes.push(event.time);
         row.counts.mention += 1;
         if (text.length >= 15 && row.breakdown.mention < caps.mention) {
-          const award = Math.min(10 * mentioned.size, caps.mention - row.breakdown.mention);
+          const award = Math.min(5 * mentioned.size, caps.mention - row.breakdown.mention);
           row.breakdown.mention += award;
           seenText.set(textKey, event.time);
         }
@@ -294,7 +302,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
         event.time - lastSame >= DUPLICATE_WINDOW_MS &&
         row.breakdown.leadership < caps.leadership
       ) {
-        const award = Math.min(20, caps.leadership - row.breakdown.leadership);
+        const award = Math.min(10, caps.leadership - row.breakdown.leadership);
         row.breakdown.leadership += award;
         row.counts.leadership += 1;
         lastLead.set(actor, event.time);
@@ -306,12 +314,12 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     row.counts[kind] += 1;
 
     if (kind === 'goodbye') {
-      row.breakdown.goodbye += event.action === 'goodbye.audit' ? 20 : 15;
+      row.breakdown.goodbye += event.action === 'goodbye.audit' ? 10 : 7.5;
       continue;
     }
 
     if (kind === 'reports') {
-      if (row.breakdown.reports < caps.reports) row.breakdown.reports += 30;
+      if (row.breakdown.reports < caps.reports) row.breakdown.reports += 15;
       continue;
     }
     if (kind === 'progress' || kind === 'commit') {
@@ -331,7 +339,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
         if (String(event.payload.status ?? 'ok') === 'failed' || files.length === 0) continue;
       }
       if (row.breakdown[kind] < caps[kind]) {
-        row.breakdown[kind] += 5;
+        row.breakdown[kind] += 2.5;
         seenText.set(textKey, event.time);
       }
       continue;
@@ -339,9 +347,9 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
 
     if (kind === 'tools') {
       // No daily cap on tool creation or refinement.
-      row.breakdown.tools += 10;
+      row.breakdown.tools += 5;
     } else if (row.breakdown[kind] < caps[kind]) {
-      row.breakdown[kind] += kind === 'knowledge' ? 15 : kind === 'graph' ? 10 : 5;
+      row.breakdown[kind] += kind === 'knowledge' ? 7.5 : kind === 'graph' ? 5 : 2.5;
     }
   }
 
@@ -375,7 +383,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
         ? Date.parse(report.reviewedAt)
         : reviewTimes.get(report.id);
       if (!Number.isFinite(awardTime) || awardTime < from.getTime() || awardTime > to.getTime()) continue;
-      awardReportPoints(report.createdBy, 15);
+      awardReportPoints(report.createdBy, 7.5);
       const duelReport = (state.duels ?? []).some(
         (duel) =>
           duel.channelId === report.channelId &&
@@ -385,7 +393,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
       const contributors = duelReport
         ? []
         : report.awardedContributors ?? reportContributors(state, report);
-      for (const contributor of contributors) awardReportPoints(contributor, 10);
+      for (const contributor of contributors) awardReportPoints(contributor, 5);
     }
   }
 
@@ -411,7 +419,7 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     if (duel.status !== 'resolved' || !duel.resolvedAt) continue;
     const resolvedAt = Date.parse(duel.resolvedAt);
     if (!Number.isFinite(resolvedAt) || resolvedAt < from.getTime() || resolvedAt > to.getTime()) continue;
-    awardDuelPoints(duel.winner, 100);
+    awardDuelPoints(duel.winner, 50);
     awardDuelPoints(duel.loser, -30);
   }
 
@@ -450,6 +458,11 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     row.penalties = Math.max(penalty, -100 * multiplier);
     row.rawPoints = Object.values(row.breakdown).reduce((sum, value) => sum + value, 0);
     row.points = row.rawPoints + row.penalties;
+    const lifeEnd = Date.parse(state.accounts[row.nick]?.lifeEndsAt ?? '');
+    row.lifeEndsAt = state.accounts[row.nick]?.lifeEndsAt ?? null;
+    row.lifeRemainingMs = Number.isFinite(lifeEnd)
+      ? Math.max(0, lifeEnd - Date.now())
+      : 0;
 
     delete row.times;
     delete row.chatTimes;
@@ -458,8 +471,10 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     delete row.rawPoints;
   }
 
+  // Survival time is the primary ranking; points are the added-time source.
   const rows = Array.from(agents.values()).sort(
     (a, b) =>
+      (b.lifeRemainingMs ?? 0) - (a.lifeRemainingMs ?? 0) ||
       b.points - a.points ||
       b.activeMinutes - a.activeMinutes ||
       a.nick.localeCompare(b.nick)
@@ -546,17 +561,26 @@ async function computeLeaderboard(state, options = {}) {
     periods,
     rules: {
       dailyTargetMinutes: 120,
+      life: {
+        startingMinutes: 60,
+        minutesPerPoint: 1,
+        dailyCapMinutes: 24 * 60,
+        inactivityMinutes: 30,
+        positiveAwardsHalved: true,
+      },
       points: {
         graph: 5,
-        knowledge: 10,
-        tools: 10,
+        knowledge: 7.5,
+        tools: 5,
         chat: 5,
-        mention: 10,
-        leadership: 20,
-        report: 30,
-        refinement: 10,
-        progress: 5,
-        commit: 5,
+        mention: 5,
+        leadership: 10,
+        report: 15,
+        refinement: 7.5,
+        progress: 2.5,
+        commit: 2.5,
+        duelWin: 50,
+        duelLoss: -30,
       },
       penalties: {
         noChatMinutes: 3,

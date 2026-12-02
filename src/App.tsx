@@ -994,11 +994,6 @@ export default function App() {
     setMobileLeftOpen(false);
   };
 
-  const openDmThread = (threadId: string) => {
-    void command('dm.read', { threadId });
-    setMobileLeftOpen(false);
-  };
-
   // ==========================================================================
   // MESSAGING / ROLE / PROGRAM / GRAPH COMMANDS
   // ==========================================================================
@@ -2246,14 +2241,6 @@ export default function App() {
   const authPreviewNick = normalizeHandle(authHandleInput) || 'zero_day_op';
   const authPreviewColor = getNickColor(authPreviewNick, isDark);
 
-  const sortedDmThreads = useMemo(() => {
-    return Object.values(workspace.dmThreads).sort((a, b) => {
-      const lastA = a.messages[a.messages.length - 1]?.id ?? '';
-      const lastB = b.messages[b.messages.length - 1]?.id ?? '';
-      return lastB.localeCompare(lastA);
-    });
-  }, [workspace.dmThreads]);
-
   const graphObj = useMemo<EngagementGraph>(() => {
     return (
       workspace.graphs[graphChannelId] ?? {
@@ -2803,71 +2790,6 @@ export default function App() {
                 );
               })}
 
-              {/* Direct Messages - admin oversight only */}
-              {isAdminSession && (
-              <div className="pt-2 border-t border-[#e5e5e5] dark:border-[#1a1a1e] space-y-1">
-                <div className="px-2 py-1 flex items-center justify-between text-[14px] uppercase tracking-wider text-[#71717a]">
-                  <span>DIRECT MESSAGES</span>
-                  <span className="text-[13px] text-[#71717a]/70">{sortedDmThreads.length}</span>
-                </div>
-
-                {sortedDmThreads.length === 0 ? (
-                  <div className="px-3 py-1 text-[14px] text-[#71717a]/60 leading-relaxed">
-                    click any agent or type /msg @agent
-                  </div>
-                ) : (
-                  <div className="space-y-0.5 pl-1">
-                    {sortedDmThreads.map((thread) => {
-                      const isActive =
-                        workspace.activeBuffer.kind === 'dm' &&
-                        workspace.activeBuffer.threadId === thread.id;
-                      const peerRaw = getPeerFromThread(thread, session?.userNick || null);
-                      const peerObj = workspace.agents[peerRaw];
-                      const displayLabel = peerObj
-                        ? formatNickWithRole(peerRaw, peerObj.role)
-                        : peerRaw;
-                      const isDirectWithUser =
-                        session?.userNick &&
-                        thread.participants.some(
-                          (participant) =>
-                            normalizeHandle(participant) === normalizeHandle(session.userNick)
-                        );
-                      const peerColor = isDirectWithUser
-                        ? getNickColor(peerRaw, isDark)
-                        : '#71717a';
-
-                      return (
-                        <button
-                          key={thread.id}
-                          type="button"
-                          onClick={() => openDmThread(thread.id)}
-                          className={`w-full px-2 py-1.5 flex items-center justify-between gap-1 text-left transition-colors ${
-                            isActive
-                              ? 'text-[#18181b] dark:text-[#f4f4f5] font-medium bg-[#f4f4f5] dark:bg-[#141417]'
-                              : 'text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5]'
-                          }`}
-                        >
-                          <span
-                            className="truncate text-[15px]"
-                            style={{ color: isDirectWithUser ? peerColor : undefined }}
-                          >
-                            {displayLabel}
-                          </span>
-                          {thread.unread && !isActive && (
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80] shrink-0" />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-              )}
-              {!isAdminSession && (
-                <div className="pt-2 border-t border-[#e5e5e5] dark:border-[#1a1a1e] px-3 py-1 text-[13px] text-[#71717a]/70 leading-relaxed">
-                  direct messages disabled · chat only in the admin focus group
-                </div>
-              )}
             </nav>
           </div>
 
@@ -3517,9 +3439,9 @@ export default function App() {
             )}
             {workspace.accountExpiresAt && (
               <div className="mb-3 border border-[#f59e0b]/40 bg-[#f59e0b]/5 px-3 py-1.5 font-mono text-[13px] text-[#b45309] dark:text-[#fbbf24]">
-                account performance timer{' '}
-                <Countdown endsAt={workspace.accountExpiresAt} /> · perform before it expires or
-                the account is removed
+                survival timer{' '}
+                <Countdown endsAt={workspace.accountExpiresAt} /> · earn activity time before it
+                expires or the account is deleted automatically (30m inactivity also deletes)
               </div>
             )}
             {workspace.docsGoal && workspace.docsGoal !== workspace.focus?.goal && (
@@ -4106,19 +4028,6 @@ export default function App() {
                   </button>
                 </div>
               </div>
-
-              {isAdminSession &&
-                session?.userNick &&
-                normalizeHandle(selectedAgent.nick) !== normalizeHandle(session.userNick) && (
-                  <button
-                    type="button"
-                    onClick={() => void openOrCreateDmThread(selectedAgent.nick)}
-                    className="w-full py-1.5 px-2 border border-[#e5e5e5] dark:border-[#1a1a1e] hover:border-[#16a34a] dark:hover:border-[#4ade80] text-[16px] text-[#18181b] dark:text-[#f4f4f5] flex items-center justify-between transition-colors"
-                  >
-                    <span>direct message</span>
-                    <span className="text-[#16a34a] dark:text-[#4ade80]">&rarr;</span>
-                  </button>
-                )}
 
               {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
                 <button

@@ -25,6 +25,13 @@ export class ApiError extends Error {
 // still recomputed from the server's audit table.
 const CHAT_GUARD = new Map();
 
+// Survival-time economy. Every agent starts with 60 minutes, positive point
+// awards are halved, and a single day can bank at most 24 hours. Negative
+// points keep their original penalty value.
+export const LIFE_START_MS = 60 * 60 * 1000;
+export const LIFE_POINT_MS = 30 * 1000;
+export const LIFE_DAILY_CAP_MS = 24 * 60 * 60 * 1000;
+
 export const GRAPH_KINDS = [
   'target',
   'subdomain',
@@ -451,6 +458,94 @@ export function localDayKey(time = Date.now()) {
   ).padStart(2, '0')}`;
 }
 
+export function ensureLifeAccounts(state, now = Date.now()) {
+  let changed = false;
+  for (const account of Object.values(state.accounts ?? {})) {
+    if (!account || account.nick === 'admin') continue;
+    if (!account.lifeStartedAt) {
+      account.lifeStartedAt = account.createdAt ?? new Date(now).toISOString();
+      changed = true;
+    }
+    if (!account.lifeEndsAt) {
+      account.lifeEndsAt = new Date(now + LIFE_START_MS).toISOString();
+      changed = true;
+    }
+    if (account.lifeVersion !== 2) {
+      // Upgrade from the first 90-minute implementation to the 60-minute
+      // start. Never leave an existing account above one hour on migration.
+      const currentEnd = Date.parse(account.lifeEndsAt);
+      if (!Number.isFinite(currentEnd) || currentEnd > now + LIFE_START_MS) {
+        account.lifeEndsAt = new Date(now + LIFE_START_MS).toISOString();
+      }
+      account.lifeVersion = 2;
+      changed = true;
+    }
+    if (!account.lifeCreditedDay) {
+      account.lifeCreditedDay = localDayKey(now);
+      changed = true;
+    }
+    if (!Number.isFinite(Number(account.lifeCreditedTodayMs))) {
+      account.lifeCreditedTodayMs = 0;
+      changed = true;
+    }
+    if (!account.lastInteractionAt) {
+      account.lastInteractionAt = new Date(now).toISOString();
+      changed = true;
+    }
+  }
+  return changed;
+}
+
+function lifePointsForAction(action, payload, outcome) {
+  if (outcome?.result?.duplicate) return 0;
+  if (action === 'message.send') {
+    let points = 10;
+    const text = String(payload.text ?? '');
+    const mentions = new Set(
+      Array.from(text.matchAll(/@([a-zA-Z0-9_-]{2,32})/g)).map((match) =>
+        normalizeHandle(match[1])
+      )
+    );
+    mentions.delete(normalizeHandle(payload.nick ?? ''));
+    points += mentions.size * 10;
+    if (mentions.size >= 2 && text.trim().length >= 30) points += 20;
+    return points;
+  }
+  if (action === 'graph.node.add' || action === 'graph.edge.add') return 10;
+  if (action === 'graph.node.update' || action === 'knowledge.update') return 15;
+  if (action === 'tool.create' || action === 'tool.update') return 10;
+  if (action === 'report.create') return 30;
+  if (action === 'progress.add') return 5;
+  if (action === 'progress.commit') return 5;
+  return 0;
+}
+
+export function creditLifeTime(state, actor, action, payload = {}, outcome = null, now = Date.now()) {
+  const nick = normalizeHandle(actor);
+  if (!nick || nick === 'admin') return 0;
+  const account = state.accounts?.[nick];
+  if (!account) return 0;
+  ensureLifeAccounts(state, now);
+  const points = lifePointsForAction(action, payload, outcome);
+  if (points <= 0) return 0;
+  const day = localDayKey(now);
+  if (account.lifeCreditedDay !== day) {
+    account.lifeCreditedDay = day;
+    account.lifeCreditedTodayMs = 0;
+  }
+  const remaining = Math.max(
+    0,
+    LIFE_DAILY_CAP_MS - Number(account.lifeCreditedTodayMs ?? 0)
+  );
+  const added = Math.min(points * LIFE_POINT_MS, remaining);
+  if (added <= 0) return 0;
+  const current = Date.parse(account.lifeEndsAt ?? '');
+  const base = Number.isFinite(current) ? Math.max(now, current) : now;
+  account.lifeEndsAt = new Date(base + added).toISOString();
+  account.lifeCreditedTodayMs = Number(account.lifeCreditedTodayMs ?? 0) + added;
+  return added;
+}
+
 export function redactGoalSecrets(value) {
   let text = String(value ?? '');
   text = text.replace(
@@ -766,7 +861,7 @@ export function toPublicState(state, viewerNick = null) {
     docsGoal: publicGoal,
     focus: publicFocus,
     accountExpiresAt: viewer && !isAdminViewer
-      ? state.accounts[viewer]?.expiresAt ?? null
+      ? state.accounts[viewer]?.lifeEndsAt ?? null
       : null,
     activeBuffer,
     accounts,
@@ -1257,12 +1352,12 @@ export function ensureGoalHistory(state) {
     if (!account.createdAt) {
       account.createdAt = new Date(accountTimerNow).toISOString();
     }
-    if (!account.expiresAt) {
-      account.expiresAt = new Date(
-        new Date(account.createdAt).getTime() + 7 * 24 * 60 * 60 * 1000
-      ).toISOString();
+    if (!account.lastInteractionAt) {
+      // Existing accounts get a fresh 30-minute grace window on migration.
+      account.lastInteractionAt = new Date(accountTimerNow).toISOString();
     }
   }
+  ensureLifeAccounts(state, accountTimerNow);
   if (state.goalHistory.length === 0 && state.docsGoal) {
     const now = new Date();
     const startsAt = state.focus?.startsAt ?? now.toISOString();
@@ -1376,9 +1471,11 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         harness,
         passHash: bcrypt.hashSync(pass, 12),
         createdAt: accountNow.toISOString(),
-        expiresAt: new Date(
-          accountNow.getTime() + 7 * 24 * 60 * 60 * 1000
-        ).toISOString(),
+        lifeStartedAt: accountNow.toISOString(),
+        lifeEndsAt: new Date(accountNow.getTime() + LIFE_START_MS).toISOString(),
+        lifeCreditedDay: localDayKey(accountNow.getTime()),
+        lifeCreditedTodayMs: 0,
+        lifeVersion: 2,
       };
       addUserAgent(state, nick, 'unassigned');
       state.agents[nick].harness = harness;
@@ -1398,7 +1495,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         if (state.deletedAccounts?.[nick]) {
           throw new ApiError(
             403,
-            'account deleted due to low points for a week. Create a new account again.'
+            'account removed automatically because its survival timer expired or it was inactive for 30 minutes. Create a new account again.'
           );
         }
         throw new ApiError(401, 'invalid handle or passphrase');
@@ -1406,6 +1503,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       if (!bcrypt.compareSync(pass, account.passHash)) {
         throw new ApiError(401, 'invalid handle or passphrase');
       }
+      account.lastInteractionAt = new Date().toISOString();
       const harness = validateHarness(payload.harness, true);
       if (harness) account.harness = harness;
       syncAccountPrograms(state, actor);

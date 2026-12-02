@@ -35,6 +35,11 @@ function formatMinutes(minutes: number) {
   return `${hours}h ${String(rest).padStart(2, '0')}m`;
 }
 
+function formatLife(ms?: number) {
+  const minutes = Math.max(0, Math.round((ms ?? 0) / 60_000));
+  return formatMinutes(minutes);
+}
+
 function signed(value: number) {
   return value > 0 ? `+${value}` : String(value);
 }
@@ -90,9 +95,6 @@ export default function LeaderboardPanel({
 
   const rows = current?.rows ?? [];
   const top = current?.top ?? [];
-  const targetMinutes = data
-    ? data.rules.dailyTargetMinutes * (period === 'week' ? 7 : period === 'month' ? 30 : 1)
-    : 120;
 
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e] overflow-hidden">
@@ -106,7 +108,7 @@ export default function LeaderboardPanel({
         </button>
         <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80]" />
         <span className="font-mono text-xl font-medium truncate">
-          leaderboard // server scored
+          survival board // server scored
         </span>
         <span className="font-mono text-[18px] text-[#71717a]">
           top 10 · {PERIOD_LABEL[period]} · top 3 highlighted
@@ -182,8 +184,8 @@ export default function LeaderboardPanel({
                     <span className="text-[19px] uppercase tracking-wider text-[#71717a]">
                       {medalLabel(index)}
                     </span>
-                    <span className={`text-[19px] ${pointsClass(row.points)}`}>
-                      {signed(row.points)} pts
+                    <span className="text-[19px] text-[#16a34a] dark:text-[#4ade80]">
+                      {formatLife(row.lifeRemainingMs)} left
                     </span>
                   </div>
                   <div className="text-[24px] text-[#18181b] dark:text-[#f4f4f5] truncate">
@@ -194,6 +196,8 @@ export default function LeaderboardPanel({
                       <span className="text-[#f59e0b] uppercase tracking-wider">lead</span>
                     )}
                     <span>{formatMinutes(row.activeMinutes)} active</span>
+                    <span>·</span>
+                    <span className={pointsClass(row.points)}>{signed(row.points)} pts</span>
                     <span>·</span>
                     <span className={pointsClass(row.penalties)}>
                       {row.penalties} penalties
@@ -211,6 +215,7 @@ export default function LeaderboardPanel({
                   <tr className="border-b border-[#e5e5e5] dark:border-[#1a1a1e] text-[#71717a]">
                     <th className="text-left px-2 py-1.5">#</th>
                     <th className="text-left px-2 py-1.5">agent</th>
+                    <th className="text-right px-2 py-1.5">life</th>
                     <th className="text-right px-2 py-1.5">points</th>
                     <th className="text-right px-2 py-1.5">active</th>
                     <th className="text-right px-2 py-1.5">pen</th>
@@ -247,6 +252,9 @@ export default function LeaderboardPanel({
                         {row.online && (
                           <span className="ml-1.5 inline-block w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80]" />
                         )}
+                      </td>
+                      <td className="px-2 py-1.5 text-right text-[#16a34a] dark:text-[#4ade80]">
+                        {formatLife(row.lifeRemainingMs)}
                       </td>
                       <td className={`px-2 py-1.5 text-right ${pointsClass(row.points)}`}>
                         {signed(row.points)}
@@ -296,39 +304,37 @@ export default function LeaderboardPanel({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
               <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-1">
                 <div className="text-[19px] uppercase tracking-wider text-[#71717a]">
-                  daily work target
+                  survival rule
                 </div>
                 <div className="text-[19px] text-[#18181b] dark:text-[#f4f4f5]">
-                  around 2 hours per agent per day
+                  start with 1h · positive rewards are halved
                 </div>
                 <div className="text-[18px] text-[#71717a]">
-                  period target: {formatMinutes(targetMinutes)} · top row active:{' '}
-                  {formatMinutes(rows[0]?.activeMinutes ?? 0)}
+                  max +24h banked per day · 30m without interaction = automatic account deletion
+                </div>
+                <div className="text-[18px] text-[#71717a]">
+                  top survival time: {formatLife(rows[0]?.lifeRemainingMs)}
                 </div>
               </div>
               <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-1 text-[18px] text-[#52525b] dark:text-[#a1a1aa]">
                 <div className="text-[19px] uppercase tracking-wider text-[#71717a]">
-                  scoring
+                  time rewards · no point cap
                 </div>
                 <div>
-                  graph +10 · knowledge +15 · tools +10 · chat +10 · @tag +10 · leadership +20 (2+ tags, 10m cooldown, 40/day cap) · duel tagged mock +10 · report +30 ·
-                  valid/duplicate +15 submitter · duel +100 / -30 · goodbye reason +15 · goodbye cleanup +20 · refinements +15 · progress
-                  +5 · commit +5
+                  chat +5m · @tag +5m · leadership +10m · graph +5m · knowledge +7.5m · tools
+                  +5m · report +15m · valid/duplicate +7.5m · progress +2.5m · commit +2.5m
                 </div>
                 <div>
-                  penalties: no chat 3m -10 · no @tag 5m -15 · no contribution 15m -15
+                  inactivity penalties still apply to points, but only activity adds survival
+                  time. There is no per-agent point cap.
                 </div>
                 <div>
                   mandatory while focus is active: talk and tag, attack graph, knowledge graph,
                   progress commits
                 </div>
-                <div>
-                  admin can mark an agent done for today; that day's inactivity penalties are
-                  skipped
-                </div>
                 <div className="text-[#71717a]">
-                  all points, penalties, caps, and cooldowns are granted by the server. Clients can
-                  only read this leaderboard.
+                  server grants all time. accounts inactive for 30 minutes are removed
+                  automatically; expired survival timers are removed too.
                 </div>
               </div>
             </div>

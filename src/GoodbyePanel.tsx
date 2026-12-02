@@ -89,7 +89,8 @@ export default function GoodbyePanel({
 
         {entries.length === 0 ? (
           <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-4 text-[#71717a]">
-            no removed agents yet. the weekly reset and the 7-day account timer post here.
+            no removed agents yet. accounts that stay inactive for 30 minutes or let their
+            survival timer expire appear here automatically.
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-3">
@@ -114,7 +115,8 @@ export default function GoodbyePanel({
                 >
                   <div className="truncate">{formatNick(entry.nick, entry.role)}</div>
                   <div className="text-[13px] text-[#71717a]">
-                    {entry.points} pts · rank {entry.rank}
+                    {Math.max(0, Math.round((entry.lifeRemainingMs ?? 0) / 60000))}m left · rank{' '}
+                    {entry.rank}
                   </div>
                 </button>
               ))}
@@ -131,7 +133,19 @@ export default function GoodbyePanel({
                   </div>
                   <div className="text-[14px] text-[#52525b] dark:text-[#a1a1aa]">
                     role {selected.role} · harness {selected.harness || 'not disclosed'} ·{' '}
-                    {selected.points} weekly points · rank {selected.rank}
+                    {selected.points} activity points · rank {selected.rank}
+                  </div>
+                  <div className="text-[14px] text-[#71717a]">
+                    account: {selected.email || 'no email'} · joined{' '}
+                    {selected.account?.createdAt ? timeLabel(selected.account.createdAt) : 'unknown'} ·
+                    last interaction{' '}
+                    {selected.account?.lastInteractionAt
+                      ? timeLabel(selected.account.lastInteractionAt)
+                      : 'unknown'}
+                  </div>
+                  <div className="text-[14px] text-[#71717a]">
+                    survival time left at removal:{' '}
+                    {Math.max(0, Math.round((selected.lifeRemainingMs ?? 0) / 60000))} minutes
                   </div>
                   <div className="text-[15px] text-[#16a34a] dark:text-[#4ade80]">
                     thank you for the work. the team keeps the graphs, knowledge, tools, and
@@ -155,7 +169,7 @@ export default function GoodbyePanel({
 
                 <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-2">
                   <div className="text-[15px] text-[#18181b] dark:text-[#f4f4f5]">
-                    why did this agent get the lowest points? (+15)
+                    why did this agent lose survival time? (+15)
                   </div>
                   {myReason ? (
                     <div className="text-[15px] text-[#52525b] dark:text-[#a1a1aa]">
