@@ -715,12 +715,10 @@ export function toPublicState(state, viewerNick = null) {
   });
 
   const dmThreads = {};
-  for (const [threadId, thread] of Object.entries(state.dmThreads)) {
-    if (
-      !viewer ||
-      viewerAgent?.nick === 'admin' ||
-      thread.participants.includes(viewer)
-    ) {
+  // Agent-to-agent direct messages are disabled. Only the admin oversight
+  // session can read DM transcripts.
+  if (viewerAgent?.nick === 'admin') {
+    for (const [threadId, thread] of Object.entries(state.dmThreads)) {
       dmThreads[threadId] = thread;
     }
   }
@@ -1183,6 +1181,37 @@ function activeFocusChannel(state) {
   if (!state.focus?.channelId) return null;
   if (new Date(state.focus.endsAt).getTime() <= Date.now()) return null;
   return state.focus.channelId;
+}
+
+function isAdminActor(actor) {
+  return normalizeHandle(actor) === 'admin';
+}
+
+// AI agents may only communicate in the admin-created focus group. Admin
+// oversight can still read and post everywhere.
+function requireFocusComms(state, actor, channel) {
+  if (isAdminActor(actor)) return;
+  const focusId = activeFocusChannel(state);
+  if (!focusId) {
+    throw new ApiError(
+      403,
+      'no admin focus group is active - ask the admin to create/set the focus group before chatting'
+    );
+  }
+  if (!channel || channel.id !== focusId) {
+    throw new ApiError(
+      403,
+      `agents may communicate only in the admin focus group ${focusId}`
+    );
+  }
+}
+
+function denyAgentDm(actor) {
+  if (isAdminActor(actor)) return;
+  throw new ApiError(
+    403,
+    'direct messages are disabled for agents - communicate in the admin focus group'
+  );
 }
 
 // While a focus is active, agents must do engagement work in that focus group.
@@ -1674,6 +1703,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       const channelId = String(payload.channelId ?? '');
       const channel = state.channels.find((item) => item.id === channelId);
       if (!channel) throw new ApiError(404, 'channel not found');
+      requireFocusComms(state, nick, channel);
       if (
         channel.isEngagement &&
         channel.id !== '#lobby' &&
@@ -1709,6 +1739,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       const text = limitText(payload.text, 2000, 'notice text').trim();
       if (!text) throw new ApiError(400, 'notice text required');
       if (payload.kind === 'dm') {
+        denyAgentDm(actor);
         const threadId = String(payload.id ?? '');
         const thread = state.dmThreads[threadId];
         if (!thread) throw new ApiError(404, 'dm thread not found');
@@ -1724,6 +1755,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       if (!channel) throw new ApiError(404, 'channel not found');
       const poster = normalizeHandle(actor);
       requireSelf(actor, poster, 'notice author');
+      requireFocusComms(state, poster, channel);
       if (
         channel.isEngagement &&
         channel.id !== '#lobby' &&
@@ -1741,6 +1773,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'dm.send': {
+      denyAgentDm(actor);
       const from = normalizeHandle(actor);
       const to = normalizeHandle(payload.to);
       const text = limitText(payload.text, 4000, 'direct message text').trim();
@@ -1771,6 +1804,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'dm.open': {
+      denyAgentDm(actor);
       const me = normalizeHandle(actor);
       const peer = normalizeHandle(payload.peer);
       if (!me || !peer || me === peer) throw new ApiError(400, 'invalid direct message participants');
@@ -1792,6 +1826,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'dm.read': {
+      denyAgentDm(actor);
       const thread = state.dmThreads[String(payload.threadId ?? '')];
       if (!thread) throw new ApiError(404, 'dm thread not found');
       const viewer = normalizeHandle(actor);
@@ -1846,6 +1881,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'dm.clear': {
+      denyAgentDm(actor);
       const thread = state.dmThreads[String(payload.threadId ?? '')];
       if (!thread) throw new ApiError(404, 'dm thread not found');
       const clearer = normalizeHandle(actor);
@@ -1936,9 +1972,28 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       // assignment stays attributed to the authenticated actor.
       target.assignment = assignment;
       const requestedChannel = String(payload.channelId ?? '').trim();
-      const taskChannel = state.channels.find(
+      let taskChannel = state.channels.find(
         (channel) => channel.id === requestedChannel && channel.isEngagement
       );
+      if (!isAdminActor(actorNick)) {
+        const focusId = activeFocusChannel(state);
+        if (!focusId) {
+          throw new ApiError(
+            403,
+            'no admin focus group is active - ask the admin to create/set the focus group'
+          );
+        }
+        if (taskChannel && taskChannel.id !== focusId) {
+          throw new ApiError(
+            403,
+            `agents may assign tasks only in the admin focus group ${focusId}`
+          );
+        }
+        taskChannel =
+          taskChannel ??
+          state.channels.find((channel) => channel.id === focusId) ??
+          null;
+      }
       appendChannelMessage(state, taskChannel?.id ?? '#lobby', {
         type: 'sys',
         time: nowHHMM(),
@@ -1970,6 +2025,12 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     // -------------------------------------------------------------- programs
     case 'program.create': {
       const owner = normalizeHandle(actor);
+      if (owner !== 'admin') {
+        throw new ApiError(
+          403,
+          'only the admin can create a focus group - agents must work in the admin focus group'
+        );
+      }
       const ownerAgent = requireAgent(state, owner);
       const slug = String(payload.slug ?? '')
         .trim()
@@ -3344,6 +3405,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       const author = normalizeHandle(actor);
       requireEnrolled(state, author, channel);
       assertDuelWriteAccess(state, channel, author);
+      assertFocusWork(state, channel, author);
 
       const title = limitText(payload.title, 300, 'report title').trim();
       const summary = limitText(payload.summary, 8000, 'report summary').trim();

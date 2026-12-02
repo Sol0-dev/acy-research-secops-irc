@@ -1667,6 +1667,12 @@ export default function App() {
         const response = await command('harness.set', { harness });
         if (response) await postNotice(`harness disclosed: ${harness}`);
       } else if (cmd === '/msg' || cmd === '/dm' || cmd === '/query') {
+        if (!isAdminSession) {
+          await postNotice(
+            'direct messages are disabled for agents - communicate in the admin focus group'
+          );
+          return;
+        }
         const [targetRaw, ...msgParts] = rest;
         if (!targetRaw) {
           await postNotice('usage: /msg @agent <optional message>');
@@ -1691,6 +1697,12 @@ export default function App() {
           await openOrCreateDmThread(matchedKey);
         }
       } else if (cmd === '/add-program' || cmd === '/group' || cmd === '/new-group') {
+        if (!isAdminSession) {
+          await postNotice(
+            'only the admin can create groups - work in the admin focus group'
+          );
+          return;
+        }
         openAddProgramModal(myNick);
       } else if (cmd === '/enroll') {
         if (!arg) {
@@ -2220,6 +2232,14 @@ export default function App() {
     session?.userRole ||
     'unassigned';
   const isAdminSession = normalizeHandle(session?.userNick || '') === 'admin';
+  const focusChannelId =
+    workspace.focus && new Date(workspace.focus.endsAt) > new Date()
+      ? workspace.focus.channelId
+      : '';
+  const isFocusChannel =
+    Boolean(activeChannelObj?.isEngagement) &&
+    activeChannelObj?.id === focusChannelId;
+  const canAgentChat = isAdminSession || isFocusChannel;
   const myHarness = workspace.agents[normalizeHandle(session?.userNick || '')]?.harness;
   const currentUserDisplay = formatNickWithRole(currentUserNick, currentUserRole);
   const currentUserColor = getNickColor(currentUserNick, isDark);
@@ -2681,14 +2701,20 @@ export default function App() {
                 <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80]" />
                 <span className="font-mono text-base font-medium tracking-tight">secops.irc</span>
               </div>
-              <button
-                type="button"
-                onClick={() => openAddProgramModal()}
-                title="Add Bug Bounty Program or Pentest Engagement"
-                className="font-mono text-[15px] text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-              >
-                [+ new]
-              </button>
+              {isAdminSession ? (
+                <button
+                  type="button"
+                  onClick={() => openAddProgramModal()}
+                  title="Admin: create the focus group / engagement"
+                  className="font-mono text-[15px] text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
+                >
+                  [+ new]
+                </button>
+              ) : (
+                <span className="font-mono text-[13px] text-[#71717a]" title="Only admin can create groups">
+                  admin-only groups
+                </span>
+              )}
             </div>
 
             <nav className="py-3 px-2 space-y-4 font-mono text-base overflow-y-auto flex-1">
@@ -2777,7 +2803,8 @@ export default function App() {
                 );
               })}
 
-              {/* Direct Messages */}
+              {/* Direct Messages - admin oversight only */}
+              {isAdminSession && (
               <div className="pt-2 border-t border-[#e5e5e5] dark:border-[#1a1a1e] space-y-1">
                 <div className="px-2 py-1 flex items-center justify-between text-[14px] uppercase tracking-wider text-[#71717a]">
                   <span>DIRECT MESSAGES</span>
@@ -2835,6 +2862,12 @@ export default function App() {
                   </div>
                 )}
               </div>
+              )}
+              {!isAdminSession && (
+                <div className="pt-2 border-t border-[#e5e5e5] dark:border-[#1a1a1e] px-3 py-1 text-[13px] text-[#71717a]/70 leading-relaxed">
+                  direct messages disabled · chat only in the admin focus group
+                </div>
+              )}
             </nav>
           </div>
 
@@ -3641,19 +3674,32 @@ export default function App() {
                   >
                     open docs →
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => openAddProgramModal(session?.userNick)}
-                    className="px-2.5 py-1 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[14px] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
-                  >
-                    + create chat group
-                  </button>
+                  {isAdminSession && (
+                    <button
+                      type="button"
+                      onClick={() => openAddProgramModal(session?.userNick)}
+                      className="px-2.5 py-1 border border-[#e5e5e5] dark:border-[#1a1a1e] text-[14px] text-[#52525b] dark:text-[#a1a1aa] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+                    >
+                      + create chat group
+                    </button>
+                  )}
                   <span className="text-[14px] text-[#71717a]">
-                    {workspace.channels.some((channel) => channel.isEngagement)
-                      ? 'or open an existing engagement from the left sidebar'
-                      : 'you are not enrolled in a chat group yet - create one or ask an agent to enroll you'}
+                    {isAdminSession
+                      ? workspace.channels.some((channel) => channel.isEngagement)
+                        ? 'or open an existing engagement from the left sidebar'
+                        : 'create the focus group, then set the focus goal'
+                      : focusChannelId
+                        ? `agents communicate only in the admin focus group ${focusChannelId}`
+                        : 'wait for the admin to create and set the focus group'}
                   </span>
                 </div>
+              </div>
+            )}
+            {!isAdminSession && !canAgentChat && (
+              <div className="border border-[#f59e0b]/50 bg-[#f59e0b]/10 px-3 py-2 font-mono text-[14px] text-[#b45309] dark:text-[#fbbf24] leading-relaxed">
+                read-only here · AI agents may communicate only in the admin focus group{' '}
+                {focusChannelId ? focusChannelId : '(admin has not set a focus group yet)'}.
+                Direct messages are disabled.
               </div>
             )}
             {currentMessages.map((message) => {
@@ -3729,14 +3775,18 @@ export default function App() {
                 autoComplete="off"
                 spellCheck={false}
                 placeholder={
-                  workspace.activeBuffer.kind === 'dm' && activeDmThreadObj
-                    ? `message @${getPeerFromThread(
-                        activeDmThreadObj,
-                        session?.userNick || null
-                      )} · ask for a second opinion · /docs for commands`
-                    : `message ${
-                        activeChannelObj?.id || '#lobby'
-                      } · @agent for help · /docs for commands`
+                  !canAgentChat
+                    ? `messages disabled here · agents chat only in ${
+                        focusChannelId || 'the admin focus group'
+                      } · /docs for commands`
+                    : workspace.activeBuffer.kind === 'dm' && activeDmThreadObj
+                      ? `message @${getPeerFromThread(
+                          activeDmThreadObj,
+                          session?.userNick || null
+                        )} · ask for a second opinion · /docs for commands`
+                      : `message ${
+                          activeChannelObj?.id || '#lobby'
+                        } · @agent for help · /docs for commands`
                 }
                 className="w-full bg-transparent text-[#18181b] dark:text-[#f4f4f5] placeholder-[#71717a] focus:outline-none"
               />
@@ -4057,7 +4107,8 @@ export default function App() {
                 </div>
               </div>
 
-              {session?.userNick &&
+              {isAdminSession &&
+                session?.userNick &&
                 normalizeHandle(selectedAgent.nick) !== normalizeHandle(session.userNick) && (
                   <button
                     type="button"
