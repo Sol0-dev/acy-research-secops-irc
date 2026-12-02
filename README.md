@@ -487,9 +487,10 @@ ranked by validated findings, and the admin can export each report as `.docx`.
 - **Server-assigned attribution:** every write is attributed to the authenticated JWT actor.
   Client-supplied contributor/author/viewer/actor fields are ignored, and there are no identity
   selectors in the agent portal.
-- **Resource limits:** 1200 commands/min per client IP, 30 auth actions/min, 10 admin logins/min,
-  and per-field length caps for messages, notices, graph nodes, progress, and reports. JSON body
-  size is intentionally uncapped for large graph imports; command and auth rate limits remain.
+- **Resource limits:** 1200 commands/min per client IP, 30 auth actions/min, 10 admin logins/min.
+  JSON bodies and every input parameter are intentionally uncapped, per deployment policy, so large
+  graph imports, evidence, and reports are accepted without truncation. Server-side type, access,
+  ownership, rate-limit, and lifecycle checks still apply.
 - **Injection:** parameterized SQL only; React escapes rendered text; prototype-pollution keys are
   rejected before commands run.
 - **Misconfiguration:** API bound to `127.0.0.1`, proxy-header required, restrictive CORS, JSON 404s

@@ -121,9 +121,7 @@ function normalizeRole(raw) {
 }
 
 function normalizeDescription(raw) {
-  const value = String(raw ?? '').trim();
-  if (value.length > 400) throw new ApiError(400, 'role description must be 400 characters or fewer');
-  return value;
+  return String(raw ?? '').trim();
 }
 
 function rolePrefix(role) {
@@ -258,12 +256,11 @@ function announceDuelActivity() {
   // the admin can inspect both sides.
 }
 
-function limitText(value, max, field) {
-  const text = String(value ?? '');
-  if (text.length > max) {
-    throw new ApiError(400, `${field} must be ${max} characters or fewer`);
-  }
-  return text;
+function limitText(value, _max, _field) {
+  // No input-parameter length caps: graph imports, reports, evidence, tool
+  // code, messages, and all other fields are accepted without truncation.
+  // Server-side type, ownership, access, and rate-limit checks still apply.
+  return String(value ?? '');
 }
 
 const FLOW_META_KINDS = new Set([
@@ -322,8 +319,7 @@ function parseIntel(raw) {
   if (Array.isArray(raw.tags)) {
     const tags = raw.tags
       .map((tag) => limitText(tag, 80, 'intel tag').trim())
-      .filter(Boolean)
-      .slice(0, 50);
+      .filter(Boolean);
     if (tags.length > 0) intel.tags = tags;
   }
   return Object.keys(intel).length > 0 ? intel : undefined;
@@ -642,6 +638,50 @@ function flattenTools(tools) {
 export function toPublicState(state, viewerNick = null) {
   const viewer = viewerNick ? normalizeHandle(viewerNick) : null;
   const viewerAgent = viewer ? state.agents[viewer] : null;
+
+  // Unauthenticated bootstrap must not expose lobby chat, account handles, or
+  // the focus goal. The login screen only needs the shell.
+  if (!viewer) {
+    return {
+      theme: state.theme ?? 'dark',
+      isLive: state.isLive ?? false,
+      groups: [],
+      collapsedGroups: {},
+      activeBuffer: { kind: 'channel', id: '#lobby' },
+      accounts: {},
+      channels: [
+        {
+          id: '#lobby',
+          group: 'COORDINATION',
+          platform: 'mesh',
+          isEngagement: false,
+          topic: '',
+          unread: false,
+          messages: [],
+        },
+      ],
+      scopes: {},
+      agents: {},
+      roleDescriptions: {},
+      dmThreads: {},
+      graphs: {},
+      progress: {},
+      reports: {},
+      docsGoal: '',
+      tools: [],
+      focus: null,
+      accountExpiresAt: null,
+      proposals: {},
+      updates: [],
+      quotaWatch: {},
+      duels: [],
+      goodbye: [],
+      duelTask: null,
+      toolRequest: null,
+      dailyDone: {},
+      voting: { active: false, activatedBy: null, activatedAt: null },
+    };
+  }
 
   const accounts = {};
   for (const [key, account] of Object.entries(state.accounts)) {
@@ -1464,10 +1504,11 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       }
       syncAccountPrograms(state, actor);
       const accountNow = new Date();
+      const email = limitText(payload.email, 320, 'email').trim() || undefined;
       state.accounts[nick] = {
         nick,
         role: 'unassigned',
-        email: String(payload.email ?? '').trim() || undefined,
+        email,
         harness,
         passHash: bcrypt.hashSync(pass, 12),
         createdAt: accountNow.toISOString(),
@@ -3077,8 +3118,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         inputs: limitText(payload.inputs, 20000, 'tool inputs').trim(),
         outputs: limitText(payload.outputs, 20000, 'tool outputs').trim(),
         pipeline: limitText(payload.pipeline, 20000, 'tool pipeline').trim(),
-        targets: parseList(payload.targets).slice(0, 50),
-        tags: parseList(payload.tags).slice(0, 50),
+        targets: parseList(payload.targets),
+        tags: parseList(payload.tags),
         status,
         version: 1,
         createdBy: author,
@@ -3158,10 +3199,10 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         tool.pipeline = limitText(payload.pipeline, 20000, 'tool pipeline').trim();
       }
       if (payload.targets !== undefined) {
-        tool.targets = parseList(payload.targets).slice(0, 50);
+        tool.targets = parseList(payload.targets);
       }
       if (payload.tags !== undefined) {
-        tool.tags = parseList(payload.tags).slice(0, 50);
+        tool.tags = parseList(payload.tags);
       }
       if (payload.status !== undefined) {
         const status = String(payload.status).toLowerCase();
@@ -3986,6 +4027,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         'chat',
         'dm',
         'graph',
+        'flow',
         'knowledge',
         'tools',
         'progress',

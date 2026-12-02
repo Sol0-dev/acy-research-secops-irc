@@ -1911,8 +1911,16 @@ function redactAudit(value, depth = 0) {
 }
 
 async function handleCommand(req) {
-  const { action, payload = {} } = req.body ?? {};
+  const { action, payload: rawPayload = {} } = req.body ?? {};
   if (typeof action !== 'string' || !action) throw new ApiError(400, 'action is required');
+  if (
+    rawPayload === null ||
+    typeof rawPayload !== 'object' ||
+    Array.isArray(rawPayload)
+  ) {
+    throw new ApiError(400, 'payload must be an object');
+  }
+  const payload = rawPayload;
   assertSafePayload(payload);
 
   const state = structuredClone(getState());
