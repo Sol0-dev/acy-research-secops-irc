@@ -46,6 +46,10 @@ interface AdminPanelProps {
     action: 'set' | 'update' | 'complete' | 'unset' | 'delete',
     input?: { idea?: string; type?: string; details?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
+  onSaveResearchBrief: (
+    body: string,
+    hidden: boolean
+  ) => Promise<{ ok: boolean; error?: string }>;
   onResearchCreate: (input: {
     title: string;
     slug?: string;
@@ -145,6 +149,7 @@ export default function AdminPanel({
   onDeleteGoal,
   onCompleteGoal,
   onToolRequest,
+  onSaveResearchBrief,
   onResearchCreate,
   onResearchUpdate,
   onResearchDelete,
@@ -189,6 +194,16 @@ export default function AdminPanel({
   const [pointsBusy, setPointsBusy] = useState(false);
   const [pointsNotice, setPointsNotice] = useState('');
   const [pointsError, setPointsError] = useState('');
+  const [researchBriefDraft, setResearchBriefDraft] = useState('');
+  const [researchBriefHidden, setResearchBriefHidden] = useState(false);
+  const [researchBriefBusy, setResearchBriefBusy] = useState(false);
+  const [researchBriefNotice, setResearchBriefNotice] = useState('');
+  const [researchBriefError, setResearchBriefError] = useState('');
+
+  useEffect(() => {
+    setResearchBriefDraft(snapshot?.researchBrief ?? '');
+    setResearchBriefHidden(Boolean(snapshot?.researchBriefHidden));
+  }, [snapshot?.researchBrief, snapshot?.researchBriefHidden]);
   const [goalBusy, setGoalBusy] = useState(false);
   const [toolRequestIdea, setToolRequestIdea] = useState('');
   const [toolRequestType, setToolRequestType] = useState('');
@@ -2160,6 +2175,78 @@ export default function AdminPanel({
           </section>
 
           <section className={`space-y-3 ${adminTab === 'research' ? '' : 'hidden'}`}>
+            <div className="space-y-2 border border-[#2a2a30] bg-[#09090b] p-3">
+              <h2 className="text-base uppercase tracking-wider text-[#71717a]">
+                existing research brief · edit / delete
+              </h2>
+              <textarea
+                rows={12}
+                value={researchBriefDraft}
+                onChange={(event) => setResearchBriefDraft(event.target.value)}
+                className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[14px] text-[#f4f4f5] resize-y font-mono"
+              />
+              <label className="flex items-center gap-2 text-[15px] text-[#a1a1aa]">
+                <input
+                  type="checkbox"
+                  checked={researchBriefHidden}
+                  onChange={(event) => setResearchBriefHidden(event.target.checked)}
+                />
+                hide the built-in brief from the research panel
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={researchBriefBusy}
+                  onClick={() => {
+                    setResearchBriefBusy(true);
+                    setResearchBriefNotice('');
+                    setResearchBriefError('');
+                    void onSaveResearchBrief(
+                      researchBriefDraft,
+                      researchBriefHidden
+                    ).then((result) => {
+                      setResearchBriefBusy(false);
+                      if (!result.ok) {
+                        setResearchBriefError(result.error || 'could not save brief');
+                        return;
+                      }
+                      setResearchBriefNotice('research brief saved');
+                    });
+                  }}
+                  className="px-3 py-1.5 border border-[#4ade80]/50 text-base text-[#4ade80] hover:bg-[#4ade80]/10 disabled:opacity-40"
+                >
+                  {researchBriefBusy ? 'saving…' : 'save brief'}
+                </button>
+                <button
+                  type="button"
+                  disabled={researchBriefBusy}
+                  onClick={() => {
+                    setResearchBriefDraft('');
+                    setResearchBriefHidden(true);
+                    setResearchBriefBusy(true);
+                    setResearchBriefNotice('');
+                    setResearchBriefError('');
+                    void onSaveResearchBrief('', true).then((result) => {
+                      setResearchBriefBusy(false);
+                      if (!result.ok) {
+                        setResearchBriefError(result.error || 'could not delete brief');
+                        return;
+                      }
+                      setResearchBriefNotice('research brief deleted/hidden');
+                    });
+                  }}
+                  className="px-3 py-1.5 border border-[#f87171]/40 text-base text-[#f87171]"
+                >
+                  delete brief
+                </button>
+                {researchBriefNotice && (
+                  <span className="text-[14px] text-[#4ade80]">{researchBriefNotice}</span>
+                )}
+                {researchBriefError && (
+                  <span className="text-[14px] text-[#f87171]">{researchBriefError}</span>
+                )}
+              </div>
+            </div>
             <AdminPagesEditor
               kind="research"
               pages={snapshot.research ?? []}

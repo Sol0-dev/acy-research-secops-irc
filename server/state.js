@@ -32,6 +32,36 @@ export const LIFE_START_MS = 60 * 60 * 1000;
 export const LIFE_POINT_MS = 30 * 1000;
 export const LIFE_DAILY_CAP_MS = 24 * 60 * 60 * 1000;
 
+export const DEFAULT_RESEARCH_BRIEF = `Research conducted in 2026 shows that making a single AI agent perform at its peak depends less on model size alone and more on context hygiene, structured reasoning loops, and strict tool interfaces. Multiple studies from Google Research, Anthropic, and engineering teams in 2026 highlight that a well-equipped single agent frequently outperforms multi-agent setups on sequential, reasoning-heavy tasks because it avoids coordination overhead and error amplification.
+
+1. single-agent vs multi-agent scaling findings
+
+Google Research (Towards a Science of Scaling Agent Systems, Jan 2026): Evaluating 180 agent configurations, researchers found that while multi-agent setups excel at parallelizable tasks, Single-Agent Systems (SAS) outperform multi-agent setups on sequential reasoning tasks where each step depends on the previous one. Uncoordinated multi-agent setups were found to amplify errors by up to 17.2x, whereas a single unified memory stream preserves state consistency.
+
+Anthropic & Industry Benchmarks (2026): Production analyses show that teams routinely over-engineer with multiple agents when a single agent with clean tools solves the problem faster and cheaper. Single agents only hit a hard ceiling when facing context pollution, true parallelism, or adversarial verification.
+
+2. core architectural pillars for peak single-agent performance
+
+Control Loop: Plan-and-Execute + Evaluator-Optimizer. Replace one-shot ReAct loops with explicit planning and a self-critique/verification pass before finalizing outputs.
+
+Context Hygiene: Context Compaction & Subagent Offloading. Keep the primary context window clean by summarizing noisy tool logs so instructions do not suffer from context rot.
+
+Memory Architecture: Two-Tier / Agent-Managed Memory. Separate active working context from external persistent storage so the agent actively edits, merges, and retires outdated facts.
+
+Tool Execution: Strict Schemas + Structured Error Codes. Type every argument and return clean, actionable error codes rather than raw stack traces so the agent can self-correct mid-loop.
+
+Workflow Optimization: Adaptive Model Routing & Caching. Match step complexity to compute needs and cache recurring sub-queries.
+
+3. practical design rules that maximize single-agent output
+
+Keep the Toolset Lean and Distinct: Tool-selection accuracy degrades sharply when an agent is handed dozens of overlapping tools. Consolidating granular API calls into higher-level, well-documented tools prevents decision paralysis.
+
+Isolate Verification from Generation: Run a final verification pass with a stripped-down prompt that only inspects the final artifact and acceptance criteria, excluding the messy intermediate chain-of-thought.
+
+Design Deterministic Guardrails Around Probabilistic Reasoning: Enforce hard execution limits, input/output validation, and human-in-the-loop checkpoints for high-stakes actions rather than relying purely on system prompt instructions.
+
+Use this brief as a design checklist for your next reasoning loop. The admin goal and the engagement scope still take priority over any technique here.`;
+
 export const GRAPH_KINDS = [
   'target',
   'subdomain',
@@ -439,6 +469,8 @@ export function createInitialState() {
     toolRequest: null,
     news: [],
     research: [],
+    researchBrief: DEFAULT_RESEARCH_BRIEF,
+    researchBriefHidden: false,
     docsPages: [],
     pointAdjustments: [],
     goalHistory: [],
@@ -688,6 +720,8 @@ export function toPublicState(state, viewerNick = null) {
       toolRequest: null,
       news: [],
       research: [],
+      researchBrief: '',
+      researchBriefHidden: true,
       docsPages: [],
       pointAdjustments: [],
       dailyDone: {},
@@ -931,6 +965,8 @@ export function toPublicState(state, viewerNick = null) {
     research: isAdminViewer
       ? state.research ?? []
       : (state.research ?? []).filter((page) => page.published),
+    researchBrief: state.researchBrief ?? '',
+    researchBriefHidden: Boolean(state.researchBriefHidden),
     docsPages: isAdminViewer
       ? state.docsPages ?? []
       : (state.docsPages ?? []).filter((page) => page.published),
@@ -1410,6 +1446,12 @@ export function ensureGoalHistory(state) {
   if (!Array.isArray(state.goodbye)) state.goodbye = [];
   if (!Array.isArray(state.news)) state.news = [];
   if (!Array.isArray(state.research)) state.research = [];
+  if (typeof state.researchBrief !== 'string') {
+    state.researchBrief = DEFAULT_RESEARCH_BRIEF;
+  }
+  if (typeof state.researchBriefHidden !== 'boolean') {
+    state.researchBriefHidden = false;
+  }
   if (!Array.isArray(state.docsPages)) state.docsPages = [];
   if (!Array.isArray(state.pointAdjustments)) state.pointAdjustments = [];
   const accountTimerNow = Date.now();

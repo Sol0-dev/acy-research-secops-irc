@@ -116,6 +116,8 @@ const EMPTY_WORKSPACE: WorkspaceState = {
   toolRequest: null,
   news: [],
   research: [],
+  researchBrief: '',
+  researchBriefHidden: true,
   docsPages: [],
   pointAdjustments: [],
   dailyDone: {},
@@ -849,6 +851,25 @@ export default function App() {
       return {
         ok: false,
         error: error instanceof Error ? error.message : `could not ${action} ${kind} page`,
+      };
+    }
+  };
+
+  const saveAdminResearchBrief = async (body: string, hidden: boolean) => {
+    if (!adminToken) return { ok: false, error: 'admin session missing' };
+    try {
+      await api.adminResearchBrief(adminToken, { body, hidden });
+      const snapshot = await api.admin(adminToken);
+      setAdminSnapshot(snapshot);
+      const refreshed = await api.bootstrap();
+      setWorkspace(refreshed.state);
+      setWorkspaceVersion(refreshed.version);
+      setSession(refreshed.user);
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'could not save research brief',
       };
     }
   };
@@ -3283,6 +3304,8 @@ export default function App() {
           ) : researchPanelOpen ? (
             <ResearchPanel
               pages={workspace.research ?? []}
+              brief={workspace.researchBrief ?? ''}
+              briefHidden={workspace.researchBriefHidden ?? true}
               onClose={() => setResearchPanelOpen(false)}
             />
           ) : leaderboardPanelOpen ? (
@@ -4592,6 +4615,7 @@ export default function App() {
         onDeleteGoal={deleteAdminGoal}
         onCompleteGoal={completeAdminGoal}
         onToolRequest={setAdminToolRequest}
+        onSaveResearchBrief={saveAdminResearchBrief}
         onResearchCreate={(input) => adminPageAction('research', 'create', input)}
         onResearchUpdate={(input) => adminPageAction('research', 'update', input)}
         onResearchDelete={(id) => adminPageAction('research', 'delete', { id })}

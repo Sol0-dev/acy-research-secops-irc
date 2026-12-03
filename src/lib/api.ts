@@ -255,6 +255,16 @@ export const api = {
       body: JSON.stringify({ id }),
     });
   },
+  adminResearchBrief(
+    token: string,
+    input: { body: string; hidden: boolean }
+  ): Promise<{ ok: boolean; researchBrief: string; researchBriefHidden: boolean; version: number }> {
+    return request('/api/admin/research/brief', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
   adminResearchCreate(
     token: string,
     input: { title: string; slug?: string; body: string; published: boolean }

@@ -446,6 +446,8 @@ export interface WorkspaceState {
   toolRequest: ToolRequest | null;
   news: NewsPage[];
   research: NewsPage[];
+  researchBrief: string;
+  researchBriefHidden: boolean;
   docsPages: NewsPage[];
   pointAdjustments: PointAdjustment[];
   dailyDone: Record<string, DailyDoneEntry>;
@@ -575,6 +577,8 @@ export interface AdminSnapshot {
   toolRequest: ToolRequest | null;
   news: NewsPage[];
   research: NewsPage[];
+  researchBrief: string;
+  researchBriefHidden: boolean;
   docsPages: NewsPage[];
   pointAdjustments: PointAdjustment[];
   goalHistory: GoalHistoryEntry[];

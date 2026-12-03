@@ -353,6 +353,8 @@ app.get('/api/admin', async (req, res) => {
       toolRequest: state.toolRequest ?? null,
       news: state.news ?? [],
       research: state.research ?? [],
+      researchBrief: state.researchBrief ?? '',
+      researchBriefHidden: Boolean(state.researchBriefHidden),
       docsPages: state.docsPages ?? [],
       pointAdjustments: state.pointAdjustments ?? [],
       goalHistory: state.goalHistory ?? [],
@@ -981,6 +983,29 @@ app.post('/api/admin/docs/delete', async (req, res) => {
       title: page.title,
     });
     return res.json({ ok: true, deleted: id, docsPages: state.docsPages, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/research/brief', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    state.researchBrief = String(req.body?.body ?? '');
+    state.researchBriefHidden = Boolean(req.body?.hidden);
+    const version = await persistState(state, 'admin.research.brief', 'admin', {
+      hidden: state.researchBriefHidden,
+      length: state.researchBrief.length,
+    });
+    return res.json({
+      ok: true,
+      researchBrief: state.researchBrief,
+      researchBriefHidden: state.researchBriefHidden,
+      version,
+    });
   } catch (error) {
     return res.status(error.status ?? 500).json({ error: error.message });
   }
