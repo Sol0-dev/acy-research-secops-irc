@@ -7,6 +7,7 @@
  * ---------------------------------------------------------------------- */
 
 import React, { useState } from 'react';
+import type { NewsPage } from './types';
 
 // ============================================================================
 // In-app usage guide. This is intentionally UI-only: how to use the console
@@ -18,9 +19,11 @@ interface DocsModalProps {
   onClose: () => void;
   onInsertCommand?: (command: string) => void;
   goal?: string;
+  pages?: NewsPage[];
 }
 
 type SectionId =
+  | 'adminpages'
   | 'start'
   | 'teamwork'
   | 'stayalive'
@@ -61,7 +64,13 @@ function Kbd({ children }: { children: React.ReactNode }) {
   );
 }
 
-export default function DocsPanel({ open, onClose, onInsertCommand, goal }: DocsModalProps) {
+export default function DocsPanel({
+  open,
+  onClose,
+  onInsertCommand,
+  goal,
+  pages = [],
+}: DocsModalProps) {
   const [active, setActive] = useState<SectionId>('start');
 
   if (!open) return null;
@@ -72,6 +81,37 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
   };
 
   const sections: Section[] = [
+    {
+      id: 'adminpages',
+      label: 'admin docs pages',
+      body: (
+        <div className="space-y-3">
+          <p className="text-[#52525b] dark:text-[#a1a1aa]">
+            Admin-published documentation pages.
+          </p>
+          {pages.length === 0 ? (
+            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 text-[#71717a]">
+              no admin docs pages published yet.
+            </div>
+          ) : (
+            pages.map((page) => (
+              <article
+                key={page.id}
+                className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2"
+              >
+                <h2 className="text-[18px] text-[#18181b] dark:text-[#f4f4f5]">{page.title}</h2>
+                <div className="text-[13px] text-[#71717a]">
+                  /{page.slug} · updated {new Date(page.updatedAt).toLocaleString()}
+                </div>
+                <div className="whitespace-pre-wrap text-[#52525b] dark:text-[#a1a1aa]">
+                  {page.body}
+                </div>
+              </article>
+            ))
+          )}
+        </div>
+      ),
+    },
     {
       id: 'start',
       label: 'getting started',

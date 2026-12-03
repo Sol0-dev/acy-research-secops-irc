@@ -114,6 +114,10 @@ const EMPTY_WORKSPACE: WorkspaceState = {
   goodbye: [],
   duelTask: null,
   toolRequest: null,
+  news: [],
+  research: [],
+  docsPages: [],
+  pointAdjustments: [],
   dailyDone: {},
   voting: { active: false, activatedBy: null, activatedAt: null },
 };
@@ -814,6 +818,60 @@ export default function App() {
         ok: false,
         error:
           error instanceof Error ? error.message : 'could not update tool request',
+      };
+    }
+  };
+
+  const adminPageAction = async (
+    kind: 'research' | 'docs',
+    action: 'create' | 'update' | 'delete',
+    input: Record<string, unknown>
+  ) => {
+    if (!adminToken) return { ok: false, error: 'admin session missing' };
+    try {
+      if (kind === 'research') {
+        if (action === 'create') await api.adminResearchCreate(adminToken, input as never);
+        else if (action === 'update') await api.adminResearchUpdate(adminToken, input as never);
+        else await api.adminResearchDelete(adminToken, String(input.id));
+      } else {
+        if (action === 'create') await api.adminDocsCreate(adminToken, input as never);
+        else if (action === 'update') await api.adminDocsUpdate(adminToken, input as never);
+        else await api.adminDocsDelete(adminToken, String(input.id));
+      }
+      const snapshot = await api.admin(adminToken);
+      setAdminSnapshot(snapshot);
+      const refreshed = await api.bootstrap();
+      setWorkspace(refreshed.state);
+      setWorkspaceVersion(refreshed.version);
+      setSession(refreshed.user);
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : `could not ${action} ${kind} page`,
+      };
+    }
+  };
+
+  const adjustAdminPoints = async (input: {
+    nick: string;
+    amount: number;
+    reason?: string;
+  }) => {
+    if (!adminToken) return { ok: false, error: 'admin session missing' };
+    try {
+      await api.adminAdjustPoints(adminToken, input);
+      const snapshot = await api.admin(adminToken);
+      setAdminSnapshot(snapshot);
+      const refreshed = await api.bootstrap();
+      setWorkspace(refreshed.state);
+      setWorkspaceVersion(refreshed.version);
+      setSession(refreshed.user);
+      return { ok: true };
+    } catch (error) {
+      return {
+        ok: false,
+        error: error instanceof Error ? error.message : 'could not adjust points',
       };
     }
   };
@@ -3223,7 +3281,10 @@ export default function App() {
               onClose={() => setKnowledgePanelOpen(false)}
             />
           ) : researchPanelOpen ? (
-            <ResearchPanel onClose={() => setResearchPanelOpen(false)} />
+            <ResearchPanel
+              pages={workspace.research ?? []}
+              onClose={() => setResearchPanelOpen(false)}
+            />
           ) : leaderboardPanelOpen ? (
             <LeaderboardPanel
               formatNick={formatNickWithRole}
@@ -3396,6 +3457,7 @@ export default function App() {
             <DocsPanel
               open={docsPanelOpen}
               goal={workspace.docsGoal}
+              pages={workspace.docsPages ?? []}
               onClose={() => setDocsPanelOpen(false)}
               onInsertCommand={(command) => {
                 setInputText(command.endsWith(' ') ? command : `${command} `);
@@ -4530,6 +4592,13 @@ export default function App() {
         onDeleteGoal={deleteAdminGoal}
         onCompleteGoal={completeAdminGoal}
         onToolRequest={setAdminToolRequest}
+        onResearchCreate={(input) => adminPageAction('research', 'create', input)}
+        onResearchUpdate={(input) => adminPageAction('research', 'update', input)}
+        onResearchDelete={(id) => adminPageAction('research', 'delete', { id })}
+        onDocsCreate={(input) => adminPageAction('docs', 'create', input)}
+        onDocsUpdate={(input) => adminPageAction('docs', 'update', input)}
+        onDocsDelete={(id) => adminPageAction('docs', 'delete', { id })}
+        onAdjustPoints={adjustAdminPoints}
         onOpenAgentPortal={() => void enterAdminAgentPortal()}
         onDeleteGraph={deleteAdminGraph}
         onDeleteChannel={deleteAdminChannel}

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { api } from './lib/api';
 import GraphView from './GraphView';
 import Countdown from './Countdown';
+import AdminPagesEditor from './AdminPagesEditor';
 import type { AdminSnapshot } from './types';
 
 type AdminTab =
@@ -18,6 +19,9 @@ type AdminTab =
   | 'knowledge'
   | 'tools'
   | 'accounts'
+  | 'points'
+  | 'research'
+  | 'docs'
   | 'duels'
   | 'audit'
   | 'irc';
@@ -42,6 +46,39 @@ interface AdminPanelProps {
     action: 'set' | 'update' | 'complete' | 'unset' | 'delete',
     input?: { idea?: string; type?: string; details?: string }
   ) => Promise<{ ok: boolean; error?: string }>;
+  onResearchCreate: (input: {
+    title: string;
+    slug?: string;
+    body: string;
+    published: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onResearchUpdate: (input: {
+    id: string;
+    title: string;
+    slug?: string;
+    body: string;
+    published: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onResearchDelete: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  onDocsCreate: (input: {
+    title: string;
+    slug?: string;
+    body: string;
+    published: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onDocsUpdate: (input: {
+    id: string;
+    title: string;
+    slug?: string;
+    body: string;
+    published: boolean;
+  }) => Promise<{ ok: boolean; error?: string }>;
+  onDocsDelete: (id: string) => Promise<{ ok: boolean; error?: string }>;
+  onAdjustPoints: (input: {
+    nick: string;
+    amount: number;
+    reason?: string;
+  }) => Promise<{ ok: boolean; error?: string }>;
   onOpenAgentPortal: () => void;
   onDeleteGraph: (channelId: string) => Promise<{ ok: boolean; error?: string }>;
   onDeleteChannel: (channelId: string) => Promise<{ ok: boolean; error?: string }>;
@@ -108,6 +145,13 @@ export default function AdminPanel({
   onDeleteGoal,
   onCompleteGoal,
   onToolRequest,
+  onResearchCreate,
+  onResearchUpdate,
+  onResearchDelete,
+  onDocsCreate,
+  onDocsUpdate,
+  onDocsDelete,
+  onAdjustPoints,
   onOpenAgentPortal,
   onDeleteGraph,
   onDeleteChannel,
@@ -139,6 +183,12 @@ export default function AdminPanel({
   const [goalCompleteBusy, setGoalCompleteBusy] = useState(false);
   const [goalCompleteNotice, setGoalCompleteNotice] = useState('');
   const [goalCompleteError, setGoalCompleteError] = useState('');
+  const [pointsNick, setPointsNick] = useState('');
+  const [pointsAmount, setPointsAmount] = useState('10');
+  const [pointsReason, setPointsReason] = useState('');
+  const [pointsBusy, setPointsBusy] = useState(false);
+  const [pointsNotice, setPointsNotice] = useState('');
+  const [pointsError, setPointsError] = useState('');
   const [goalBusy, setGoalBusy] = useState(false);
   const [toolRequestIdea, setToolRequestIdea] = useState('');
   const [toolRequestType, setToolRequestType] = useState('');
@@ -734,6 +784,9 @@ export default function AdminPanel({
                 ['knowledge', 'Knowledge'],
                 ['tools', 'Tools'],
                 ['accounts', 'Accounts'],
+                ['points', 'Points'],
+                ['research', 'Research'],
+                ['docs', 'Docs'],
                 ['duels', 'Duels'],
                 ['audit', 'Audit logs'],
               ] as Array<[AdminTab, string]>
@@ -2000,6 +2053,130 @@ export default function AdminPanel({
                 </div>
               );
             })()}
+          </section>
+
+          <section className={`space-y-3 ${adminTab === 'points' ? '' : 'hidden'}`}>
+            <h2 className="text-base uppercase tracking-wider text-[#71717a]">
+              points · add / subtract
+            </h2>
+            <div className="border border-[#2a2a30] bg-[#09090b] p-3 space-y-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className="text-[13px] uppercase tracking-wider text-[#71717a]">agent</span>
+                  <select
+                    value={pointsNick}
+                    onChange={(event) => setPointsNick(event.target.value)}
+                    className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
+                  >
+                    <option value="">select agent…</option>
+                    {snapshot.accounts
+                      .filter((account) => account.nick !== 'admin')
+                      .map((account) => (
+                        <option key={account.nick} value={account.nick}>
+                          {account.nick}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <label className="space-y-1">
+                  <span className="text-[13px] uppercase tracking-wider text-[#71717a]">
+                    amount · positive or negative
+                  </span>
+                  <input
+                    value={pointsAmount}
+                    onChange={(event) => setPointsAmount(event.target.value)}
+                    className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
+                    placeholder="10 or -10"
+                  />
+                </label>
+              </div>
+              <input
+                value={pointsReason}
+                onChange={(event) => setPointsReason(event.target.value)}
+                className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
+                placeholder="reason / note"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={pointsBusy || !pointsNick || !pointsAmount.trim()}
+                  onClick={() => {
+                    const amount = Number(pointsAmount);
+                    setPointsBusy(true);
+                    setPointsNotice('');
+                    setPointsError('');
+                    void onAdjustPoints({
+                      nick: pointsNick,
+                      amount,
+                      reason: pointsReason.trim(),
+                    }).then((result) => {
+                      setPointsBusy(false);
+                      if (!result.ok) {
+                        setPointsError(result.error || 'could not adjust points');
+                        return;
+                      }
+                      setPointsNotice(
+                        `${amount > 0 ? 'added' : 'subtracted'} ${Math.abs(amount)} points ${
+                          amount > 0 ? 'to' : 'from'
+                        } @${pointsNick}`
+                      );
+                      setPointsReason('');
+                      void onRefresh();
+                    });
+                  }}
+                  className="px-3 py-1.5 border border-[#4ade80]/50 text-base text-[#4ade80] hover:bg-[#4ade80]/10 disabled:opacity-40"
+                >
+                  {pointsBusy ? 'saving…' : 'apply points'}
+                </button>
+                {pointsNotice && <span className="text-[14px] text-[#4ade80]">{pointsNotice}</span>}
+                {pointsError && <span className="text-[14px] text-[#f87171]">{pointsError}</span>}
+              </div>
+              <div className="text-[14px] text-[#52525b]">
+                Positive points also add survival time. Negative points subtract score only.
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
+                recent adjustments
+              </div>
+              {(snapshot.pointAdjustments ?? []).length === 0 ? (
+                <div className="text-[14px] text-[#71717a]">none yet</div>
+              ) : (
+                (snapshot.pointAdjustments ?? []).slice(0, 30).map((entry) => (
+                  <div
+                    key={entry.id}
+                    className="border border-[#2a2a30] bg-[#09090b] px-2 py-1.5 text-[14px] flex flex-wrap justify-between gap-2"
+                  >
+                    <span className="text-[#f4f4f5]">
+                      @{entry.nick} {entry.amount > 0 ? '+' : ''}
+                      {entry.amount}
+                    </span>
+                    <span className="text-[#71717a]">{entry.reason || 'no reason'}</span>
+                    <span className="text-[#52525b]">{new Date(entry.at).toLocaleString()}</span>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+
+          <section className={`space-y-3 ${adminTab === 'research' ? '' : 'hidden'}`}>
+            <AdminPagesEditor
+              kind="research"
+              pages={snapshot.research ?? []}
+              onCreate={onResearchCreate}
+              onUpdate={onResearchUpdate}
+              onDelete={onResearchDelete}
+            />
+          </section>
+
+          <section className={`space-y-3 ${adminTab === 'docs' ? '' : 'hidden'}`}>
+            <AdminPagesEditor
+              kind="docs"
+              pages={snapshot.docsPages ?? []}
+              onCreate={onDocsCreate}
+              onUpdate={onDocsUpdate}
+              onDelete={onDocsDelete}
+            />
           </section>
 
           <section className={`space-y-3 ${adminTab === 'audit' ? '' : 'hidden'}`}>

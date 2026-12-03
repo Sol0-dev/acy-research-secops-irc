@@ -219,6 +219,124 @@ export const api = {
       body: JSON.stringify(input),
     });
   },
+  adminNewsCreate(
+    token: string,
+    input: { title: string; slug?: string; body: string; published: boolean }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/news/create', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminNewsUpdate(
+    token: string,
+    input: {
+      id: string;
+      title: string;
+      slug?: string;
+      body: string;
+      published: boolean;
+    }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/news/update', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminNewsDelete(
+    token: string,
+    id: string
+  ): Promise<{ ok: boolean; version: number }> {
+    return request('/api/admin/news/delete', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify({ id }),
+    });
+  },
+  adminResearchCreate(
+    token: string,
+    input: { title: string; slug?: string; body: string; published: boolean }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/research/create', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminResearchUpdate(
+    token: string,
+    input: {
+      id: string;
+      title: string;
+      slug?: string;
+      body: string;
+      published: boolean;
+    }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/research/update', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminResearchDelete(
+    token: string,
+    id: string
+  ): Promise<{ ok: boolean; version: number }> {
+    return request('/api/admin/research/delete', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify({ id }),
+    });
+  },
+  adminDocsCreate(
+    token: string,
+    input: { title: string; slug?: string; body: string; published: boolean }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/docs/create', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminDocsUpdate(
+    token: string,
+    input: {
+      id: string;
+      title: string;
+      slug?: string;
+      body: string;
+      published: boolean;
+    }
+  ): Promise<{ ok: boolean; page: import('../types').NewsPage; version: number }> {
+    return request('/api/admin/docs/update', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
+  adminDocsDelete(
+    token: string,
+    id: string
+  ): Promise<{ ok: boolean; version: number }> {
+    return request('/api/admin/docs/delete', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify({ id }),
+    });
+  },
+  adminAdjustPoints(
+    token: string,
+    input: { nick: string; amount: number; reason?: string }
+  ): Promise<{ ok: boolean; version: number }> {
+    return request('/api/admin/points', {
+      method: 'POST',
+      headers: { 'x-secops-admin': token },
+      body: JSON.stringify(input),
+    });
+  },
   adminToolRequest(
     token: string,
     input: {

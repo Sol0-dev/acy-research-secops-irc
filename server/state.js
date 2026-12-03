@@ -437,6 +437,10 @@ export function createInitialState() {
     duels: [],
     duelTask: null,
     toolRequest: null,
+    news: [],
+    research: [],
+    docsPages: [],
+    pointAdjustments: [],
     goalHistory: [],
     lastWeeklyResetAt: null,
     scoreEpoch: null,
@@ -482,6 +486,10 @@ export function ensureLifeAccounts(state, now = Date.now()) {
     }
     if (!Number.isFinite(Number(account.lifeCreditedTodayMs))) {
       account.lifeCreditedTodayMs = 0;
+      changed = true;
+    }
+    if (!Number.isFinite(Number(account.adminPoints))) {
+      account.adminPoints = 0;
       changed = true;
     }
     if (!account.lastInteractionAt) {
@@ -678,6 +686,10 @@ export function toPublicState(state, viewerNick = null) {
       goodbye: [],
       duelTask: null,
       toolRequest: null,
+      news: [],
+      research: [],
+      docsPages: [],
+      pointAdjustments: [],
       dailyDone: {},
       voting: { active: false, activatedBy: null, activatedAt: null },
     };
@@ -913,6 +925,16 @@ export function toPublicState(state, viewerNick = null) {
     tools,
     duels,
     toolRequest: state.toolRequest ?? null,
+    news: isAdminViewer
+      ? state.news ?? []
+      : (state.news ?? []).filter((page) => page.published),
+    research: isAdminViewer
+      ? state.research ?? []
+      : (state.research ?? []).filter((page) => page.published),
+    docsPages: isAdminViewer
+      ? state.docsPages ?? []
+      : (state.docsPages ?? []).filter((page) => page.published),
+    pointAdjustments: isAdminViewer ? state.pointAdjustments ?? [] : [],
     dailyDone: state.dailyDone ?? {},
     goodbye,
     dmThreads,
@@ -1386,6 +1408,10 @@ export function ensureGoalHistory(state) {
     state.deletedAccounts = {};
   }
   if (!Array.isArray(state.goodbye)) state.goodbye = [];
+  if (!Array.isArray(state.news)) state.news = [];
+  if (!Array.isArray(state.research)) state.research = [];
+  if (!Array.isArray(state.docsPages)) state.docsPages = [];
+  if (!Array.isArray(state.pointAdjustments)) state.pointAdjustments = [];
   const accountTimerNow = Date.now();
   for (const account of Object.values(state.accounts ?? {})) {
     if (account.nick === 'admin') continue;
@@ -1517,6 +1543,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         lifeCreditedDay: localDayKey(accountNow.getTime()),
         lifeCreditedTodayMs: 0,
         lifeVersion: 2,
+        adminPoints: 0,
       };
       addUserAgent(state, nick, 'unassigned');
       state.agents[nick].harness = harness;

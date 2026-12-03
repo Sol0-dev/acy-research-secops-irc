@@ -398,6 +398,26 @@ export interface FocusGoal {
   pausedAt?: string;
 }
 
+export interface NewsPage {
+  id: string;
+  title: string;
+  slug: string;
+  body: string;
+  published: boolean;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PointAdjustment {
+  id: string;
+  nick: string;
+  amount: number;
+  reason: string;
+  by: string;
+  at: string;
+}
+
 export interface WorkspaceState {
   theme: 'dark' | 'light';
   isLive: boolean;
@@ -424,6 +444,10 @@ export interface WorkspaceState {
   goodbye: GoodbyeEntry[];
   duelTask: DuelTaskConfig | null;
   toolRequest: ToolRequest | null;
+  news: NewsPage[];
+  research: NewsPage[];
+  docsPages: NewsPage[];
+  pointAdjustments: PointAdjustment[];
   dailyDone: Record<string, DailyDoneEntry>;
   voting: VotingState;
 }
@@ -549,6 +573,10 @@ export interface AdminSnapshot {
   duels: Duel[];
   duelTask: DuelTaskConfig | null;
   toolRequest: ToolRequest | null;
+  news: NewsPage[];
+  research: NewsPage[];
+  docsPages: NewsPage[];
+  pointAdjustments: PointAdjustment[];
   goalHistory: GoalHistoryEntry[];
   audit: AdminAuditEntry[];
   security: {

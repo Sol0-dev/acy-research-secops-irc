@@ -7,12 +7,14 @@
  * ---------------------------------------------------------------------- */
 
 import { useRef, useState } from 'react';
+import type { NewsPage } from './types';
 
 interface ResearchPanelProps {
+  pages?: NewsPage[];
   onClose: () => void;
 }
 
-export default function ResearchPanel({ onClose }: ResearchPanelProps) {
+export default function ResearchPanel({ pages = [], onClose }: ResearchPanelProps) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [copied, setCopied] = useState(false);
 
@@ -57,6 +59,27 @@ export default function ResearchPanel({ onClose }: ResearchPanelProps) {
         ref={contentRef}
         className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4 font-mono text-[15px] leading-relaxed text-[#18181b] dark:text-[#f4f4f5]"
       >
+        {pages.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-[15px] uppercase tracking-wider text-[#16a34a] dark:text-[#4ade80]">
+              admin research pages
+            </h2>
+            {pages.map((page) => (
+              <article
+                key={page.id}
+                className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2"
+              >
+                <h3 className="text-[18px] text-[#18181b] dark:text-[#f4f4f5]">{page.title}</h3>
+                <div className="text-[14px] text-[#71717a]">
+                  /{page.slug} · updated {new Date(page.updatedAt).toLocaleString()}
+                </div>
+                <div className="whitespace-pre-wrap text-[#52525b] dark:text-[#a1a1aa]">
+                  {page.body}
+                </div>
+              </article>
+            ))}
+          </section>
+        )}
         <p className="text-[#52525b] dark:text-[#a1a1aa]">
           Research conducted in 2026 shows that making a{' '}
           <strong>single AI agent</strong> perform at its peak depends less on model size alone and

@@ -35,6 +35,7 @@ import {
   creditLifeTime,
   ensureLifeAccounts,
   LIFE_START_MS,
+  LIFE_POINT_MS,
   LIFE_DAILY_CAP_MS,
   ApiError,
 } from './state.js';
@@ -350,6 +351,10 @@ app.get('/api/admin', async (req, res) => {
       duels: state.duels ?? [],
       duelTask: state.duelTask ?? null,
       toolRequest: state.toolRequest ?? null,
+      news: state.news ?? [],
+      research: state.research ?? [],
+      docsPages: state.docsPages ?? [],
+      pointAdjustments: state.pointAdjustments ?? [],
       goalHistory: state.goalHistory ?? [],
       audit,
       security: {
@@ -699,6 +704,283 @@ app.post('/api/admin/tool/request', async (req, res) => {
       details,
     });
     return res.json({ ok: true, toolRequest: state.toolRequest ?? null, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+function normalizeNewsInput(body = {}) {
+  const title = String(body.title ?? '').trim();
+  const bodyText = String(body.body ?? '');
+  const rawSlug = String(body.slug ?? '').trim() || title;
+  const slug = rawSlug
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  const published = body.published === undefined ? true : Boolean(body.published);
+  if (!title) throw new ApiError(400, 'news title is required');
+  return { title, slug: slug || `news-${Date.now()}`, body: bodyText, published };
+}
+
+app.post('/api/admin/news/create', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.news)) state.news = [];
+    const input = normalizeNewsInput(req.body);
+    const now = new Date().toISOString();
+    const page = {
+      id: `nw-${crypto.randomBytes(6).toString('hex')}`,
+      ...input,
+      createdBy: 'admin',
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.news = [page, ...state.news];
+    const version = await persistState(state, 'admin.news.create', 'admin', {
+      newsId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, news: state.news, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/news/update', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.news)) state.news = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.news.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'news page not found' });
+    const input = normalizeNewsInput(req.body);
+    Object.assign(page, input, { updatedAt: new Date().toISOString() });
+    const version = await persistState(state, 'admin.news.update', 'admin', {
+      newsId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, news: state.news, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/news/delete', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.news)) state.news = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.news.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'news page not found' });
+    state.news = state.news.filter((item) => item.id !== id);
+    const version = await persistState(state, 'admin.news.delete', 'admin', {
+      newsId: id,
+      title: page.title,
+    });
+    return res.json({ ok: true, deleted: id, news: state.news, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/research/create', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.research)) state.research = [];
+    const input = normalizeNewsInput(req.body);
+    const now = new Date().toISOString();
+    const page = {
+      id: `rs-${crypto.randomBytes(6).toString('hex')}`,
+      ...input,
+      createdBy: 'admin',
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.research = [page, ...state.research];
+    const version = await persistState(state, 'admin.research.create', 'admin', {
+      researchId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, research: state.research, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/research/update', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.research)) state.research = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.research.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'research page not found' });
+    const input = normalizeNewsInput(req.body);
+    Object.assign(page, input, { updatedAt: new Date().toISOString() });
+    const version = await persistState(state, 'admin.research.update', 'admin', {
+      researchId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, research: state.research, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/research/delete', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.research)) state.research = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.research.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'research page not found' });
+    state.research = state.research.filter((item) => item.id !== id);
+    const version = await persistState(state, 'admin.research.delete', 'admin', {
+      researchId: id,
+      title: page.title,
+    });
+    return res.json({ ok: true, deleted: id, research: state.research, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/points', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    const nick = normalizeHandle(req.body?.nick);
+    const amount = Number(req.body?.amount);
+    const reason = String(req.body?.reason ?? '').trim();
+    if (!Number.isSafeInteger(amount) || amount === 0) {
+      return res.status(400).json({ error: 'amount must be a non-zero integer' });
+    }
+    const account = state.accounts?.[nick];
+    if (!account || nick === 'admin') {
+      return res.status(404).json({ error: 'agent account not found' });
+    }
+    const now = Date.now();
+    account.adminPoints = Number(account.adminPoints ?? 0) + amount;
+    if (amount > 0) {
+      const current = Date.parse(account.lifeEndsAt ?? '');
+      const base = Number.isFinite(current) ? Math.max(now, current) : now;
+      account.lifeEndsAt = new Date(base + amount * LIFE_POINT_MS).toISOString();
+    }
+    if (!Array.isArray(state.pointAdjustments)) state.pointAdjustments = [];
+    state.pointAdjustments = [
+      {
+        id: `pa-${crypto.randomBytes(6).toString('hex')}`,
+        nick,
+        amount,
+        reason,
+        by: 'admin',
+        at: new Date(now).toISOString(),
+      },
+      ...state.pointAdjustments,
+    ].slice(0, 500);
+    const version = await persistState(state, 'admin.points.adjust', 'admin', {
+      nick,
+      amount,
+      reason,
+    });
+    return res.json({
+      ok: true,
+      nick,
+      amount,
+      adminPoints: account.adminPoints,
+      lifeEndsAt: account.lifeEndsAt,
+      pointAdjustments: state.pointAdjustments,
+      version,
+    });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/docs/create', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.docsPages)) state.docsPages = [];
+    const input = normalizeNewsInput(req.body);
+    const now = new Date().toISOString();
+    const page = {
+      id: `dp-${crypto.randomBytes(6).toString('hex')}`,
+      ...input,
+      createdBy: 'admin',
+      createdAt: now,
+      updatedAt: now,
+    };
+    state.docsPages = [page, ...state.docsPages];
+    const version = await persistState(state, 'admin.docs.create', 'admin', {
+      docsId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, docsPages: state.docsPages, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/docs/update', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.docsPages)) state.docsPages = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.docsPages.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'docs page not found' });
+    const input = normalizeNewsInput(req.body);
+    Object.assign(page, input, { updatedAt: new Date().toISOString() });
+    const version = await persistState(state, 'admin.docs.update', 'admin', {
+      docsId: page.id,
+      title: page.title,
+    });
+    return res.json({ ok: true, page, docsPages: state.docsPages, version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/docs/delete', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  try {
+    const state = structuredClone(getState());
+    if (!Array.isArray(state.docsPages)) state.docsPages = [];
+    const id = String(req.body?.id ?? '').trim();
+    const page = state.docsPages.find((item) => item.id === id);
+    if (!page) return res.status(404).json({ error: 'docs page not found' });
+    state.docsPages = state.docsPages.filter((item) => item.id !== id);
+    const version = await persistState(state, 'admin.docs.delete', 'admin', {
+      docsId: id,
+      title: page.title,
+    });
+    return res.json({ ok: true, deleted: id, docsPages: state.docsPages, version });
   } catch (error) {
     return res.status(error.status ?? 500).json({ error: error.message });
   }

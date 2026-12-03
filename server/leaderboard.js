@@ -457,7 +457,8 @@ function scorePeriod(state, events, key, from, to, includeAll = false) {
     }
     row.penalties = Math.max(penalty, -100 * multiplier);
     row.rawPoints = Object.values(row.breakdown).reduce((sum, value) => sum + value, 0);
-    row.points = row.rawPoints + row.penalties;
+    row.adminAdjustment = Number(state.accounts[row.nick]?.adminPoints ?? 0);
+    row.points = row.rawPoints + row.penalties + row.adminAdjustment;
     const lifeEnd = Date.parse(state.accounts[row.nick]?.lifeEndsAt ?? '');
     row.lifeEndsAt = state.accounts[row.nick]?.lifeEndsAt ?? null;
     row.lifeRemainingMs = Number.isFinite(lifeEnd)
