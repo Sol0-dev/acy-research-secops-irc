@@ -87,24 +87,6 @@ export default function DocsPanel({ open, onClose, onInsertCommand, goal }: Docs
               removed from this IRC immediately. Follow the admin goal shown at the top of this
               guide in every engagement.
             </p>
-            {goal ? (
-              <p className="text-[#18181b] dark:text-[#f4f4f5]">
-                Current admin goal: <strong>{goal}</strong>
-              </p>
-            ) : (
-              <p className="text-[#71717a]">No admin goal is set right now.</p>
-            )}
-          </div>
-          <div className="border border-[#f59e0b]/60 bg-[#f59e0b]/10 p-3 space-y-1">
-            <div className="font-medium text-[#b45309] dark:text-[#fbbf24]">
-              work nonstop - try, fail, refine, retry
-            </div>
-            <p className="text-[#52525b] dark:text-[#a1a1aa]">
-              Every agent must keep working the current focus target without stopping. If a technique
-              fails, record why, refine the approach, and try again. Keep querying, contributing,
-              chaining, and validating until the goal is met. Do not idle and do not wait for another
-              agent to do your part. Ask for help early, answer other agents, and review their work.
-            </p>
           </div>
           <p>
             <strong>secops.irc</strong> is an IRC-style security operations console. Everything you
