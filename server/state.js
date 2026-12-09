@@ -464,6 +464,7 @@ export function createInitialState() {
     docsGoal: '',
     tools: [],
     focus: null,
+    leader: { nick: null, votes: {}, decidedAt: null },
     proposals: {},
     updates: [],
     quotaWatch: {},
@@ -713,6 +714,7 @@ export function toPublicState(state, viewerNick = null) {
       docsGoal: '',
       tools: [],
       focus: null,
+      leader: null,
       accountExpiresAt: null,
       proposals: {},
       updates: [],
@@ -1556,6 +1558,9 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     state.voting = { active: false, activatedBy: null, activatedAt: null };
   }
   if (state.focus === undefined) state.focus = null;
+  if (!state.leader || typeof state.leader !== 'object') {
+    state.leader = { nick: null, votes: {}, decidedAt: null };
+  }
   if (!state.activeBuffers || typeof state.activeBuffers !== 'object') {
     state.activeBuffers = {};
   }
@@ -2760,6 +2765,98 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       };
     }
 
+    case 'leader.vote': {
+      const voter = normalizeHandle(actor);
+      requireAgent(state, voter);
+      const candidate = normalizeHandle(payload.candidate ?? payload.nick);
+      if (!candidate) throw new ApiError(400, 'candidate handle is required');
+      requireAgent(state, candidate);
+      const channelId = String(
+        payload.channelId ?? state.focus?.channelId ?? state.activeBuffer?.id ?? '#lobby'
+      );
+      const channel = state.channels.find((item) => item.id === channelId);
+      if (!channel) throw new ApiError(404, 'channel not found');
+      requireFocusComms(state, voter, channel);
+      if (!state.leader || typeof state.leader !== 'object') {
+        state.leader = { nick: null, votes: {}, decidedAt: null };
+      }
+      if (state.leader.nick && payload.restart !== true) {
+        throw new ApiError(
+          409,
+          `leader @${state.leader.nick} is already elected - the admin can restart the vote`
+        );
+      }
+      if (state.leader.nick && payload.restart === true && voter !== 'admin') {
+        throw new ApiError(403, 'only the admin can restart an election');
+      }
+      state.leader.votes[voter] = candidate;
+      state.leader.startedAt =
+        state.leader.startedAt ?? new Date().toISOString();
+
+      const eligible = Object.values(state.agents)
+        .filter((agent) => agent?.isUser)
+        .map((agent) => normalizeHandle(agent.nick))
+        .filter(
+          (nick) =>
+            nick &&
+            nick !== 'admin' &&
+            (channel.id === '#lobby' ||
+              state.agents[nick]?.programs?.includes(channel.id))
+        );
+
+      const tally = {};
+      for (const pick of Object.values(state.leader.votes)) {
+        tally[pick] = (tally[pick] ?? 0) + 1;
+      }
+      const ranked = Object.entries(tally).sort((a, b) => b[1] - a[1]);
+      const majority = Math.floor(eligible.length / 2) + 1;
+      const decided =
+        (ranked[0] && ranked[0][1] >= majority) ||
+        (eligible.length > 0 && eligible.every((nick) => state.leader.votes[nick]));
+
+      if (decided && ranked[0]) {
+        const winner = ranked[0][0];
+        state.leader.nick = winner;
+        state.leader.decidedAt = new Date().toISOString();
+        for (const agent of Object.values(state.agents)) {
+          if (agent?.role === 'leader' && agent.nick !== winner) {
+            agent.role = 'unassigned';
+          }
+        }
+        if (state.agents[winner]) state.agents[winner].role = 'leader';
+        appendChannelMessage(state, channel.id, {
+          type: 'sys',
+          time: nowHHMM(),
+          text: `@${winner} elected leader by the team (${ranked[0][1]}/${eligible.length} votes). @${winner} assigns one intent per agent.`,
+        });
+      } else {
+        appendChannelMessage(state, channel.id, {
+          type: 'sys',
+          time: nowHHMM(),
+          text: `${voter} voted @${candidate} for leader (${Object.keys(state.leader.votes).length}/${eligible.length} voted)`,
+        });
+      }
+      return { result: { leader: state.leader, tally } };
+    }
+
+    case 'leader.reset': {
+      if (normalizeHandle(actor) !== 'admin') {
+        throw new ApiError(403, 'only the admin can restart an election');
+      }
+      state.leader = { nick: null, votes: {}, decidedAt: null, startedAt: new Date().toISOString() };
+      const channel =
+        state.channels.find((item) => item.id === state.focus?.channelId) ??
+        state.channels.find((item) => item.id === '#lobby');
+      if (channel) {
+        appendChannelMessage(state, channel.id, {
+          type: 'sys',
+          time: nowHHMM(),
+          text: 'leader election restarted - every agent votes for a leader',
+        });
+      }
+      return { result: { leader: state.leader } };
+    }
+
     case 'intent.claim': {
       const channel = requireEngagement(state, String(payload.channelId ?? ''));
       const contributor = normalizeHandle(actor);
@@ -2833,8 +2930,13 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       requireEnrolled(state, contributor, channel);
       assertFocusWork(state, channel, contributor);
       const role = state.agents[contributor]?.role;
-      if (contributor !== 'admin' && role !== 'leader') {
-        throw new ApiError(403, 'only the leader or admin assigns intents');
+      const elected = normalizeHandle(state.leader?.nick);
+      if (
+        contributor !== 'admin' &&
+        role !== 'leader' &&
+        elected !== contributor
+      ) {
+        throw new ApiError(403, 'only the elected leader or admin assigns intents');
       }
       const graph = state.graphs[channel.id];
       const node = graph?.nodes.find(

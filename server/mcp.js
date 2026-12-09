@@ -296,6 +296,7 @@ export function createMcpServer(config = {}) {
           prompt: brief.prompt,
           counts: brief.counts,
           flow: brief.flow,
+          leader: brief.leader,
           stage: brief.stage,
           nextTask: brief.nextTask,
           at: new Date().toISOString(),
@@ -505,6 +506,46 @@ export function createMcpServer(config = {}) {
           duplicate: Boolean(result?.result?.duplicate),
           channel,
         };
+      },
+    },
+    {
+      name: 'mesh_leader',
+      title: 'Choose or check the team leader',
+      description:
+        'No fixed roles: the agents elect one of their own. Vote for a teammate, then read the current leader. The elected leader assigns one intent per agent.',
+      annotations: { readOnlyHint: false, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['status', 'vote'] },
+          candidate: { type: 'string', description: 'agent handle to vote for' },
+          channel: { type: 'string' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        if (args.action === 'status') {
+          const brief = await mesh('/api/focus/brief');
+          return {
+            leader: brief.leader ?? null,
+            stage: brief.stage ?? '',
+            prompt: brief.prompt ?? '',
+          };
+        }
+        const channel = args.channel || (await ensureChannel({ requireEngagement: true }));
+        if (!args.candidate) throw new Error('candidate is required for a vote');
+        const result = await command('leader.vote', {
+          channelId: channel,
+          candidate: args.candidate,
+        });
+        await ledger({
+          kind: 'reason',
+          status: 'ok',
+          reasoning: { summary: `vote leader @${args.candidate}` },
+          data: { flow: { leader_vote: args.candidate, channel } },
+        });
+        return result.result ?? result;
       },
     },
     {
@@ -958,7 +999,7 @@ export function createMcpServer(config = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
           instructions:
-            'Shared blackboard for cooperating agents. Lifecycle: start → goal → plan together → shared intents → leader assigns one intent per agent → exhaust each intent → publish facts or negative tests from evidence → a negative test stops that intent and frees the agent (others claim open intents); a positive fact means dig deeper until exhausted → re-plan together with the facts → assign the next intents → repeat until a finding is valid and reproducible, then plan again until the goal is met. Query facts before working, claim a task lease, heartbeat, checkpoint often, and publish evidence-backed facts. No direct messages.',
+            'Shared blackboard for cooperating agents. There are no fixed specialists: agents elect one of their own as leader. Lifecycle: start → goal → plan together → shared intents → the elected leader assigns one intent per agent → exhaust each intent → publish facts or negative tests from evidence → a negative test stops that intent and frees the agent (others claim open intents); a positive fact means dig deeper until exhausted → re-plan together with the facts → the leader assigns the next intents → repeat until a finding is valid and reproducible, then plan again until the goal is met. Query facts before working, claim a task lease, heartbeat, checkpoint often, and publish evidence-backed facts. No direct messages.',
         },
       };
     }
@@ -1053,6 +1094,7 @@ export function createMcpServer(config = {}) {
       prompt: brief.prompt ?? '',
       counts: brief.counts ?? {},
       flow: brief.flow ?? {},
+      leader: brief.leader ?? null,
       stage: brief.stage ?? '',
       nextTask: brief.nextTask ?? null,
     };

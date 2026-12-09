@@ -1,0 +1,77 @@
+#!/usr/bin/env node
+// Verifies the team lifecycle without touching the live workspace:
+// leader election, intent claim/assign, fact keeps running, negative stops and
+// frees the intent, stopped intents cannot be claimed, plan nodes are valid.
+import { createInitialState, applyCommand } from './state.js';
+
+const failures = [];
+const check = (name, ok, detail = '') => {
+  if (ok) console.log(`ok   ${name}`);
+  else { console.log(`FAIL ${name}${detail ? ` — ${detail}` : ''}`); failures.push(name); }
+};
+
+const state = createInitialState();
+state.focus = { channelId: '#loop-test', goal: 'test loop', days: 7 };
+state.channels.push({ id: '#loop-test', group: 'TEST', platform: 'test', isEngagement: true, topic: 'loop', unread: false, messages: [] });
+const addAgent = (nick, role) => {
+  state.accounts[nick] = { nick, role, passHash: 'x', harness: 'opencode' };
+  state.agents[nick] = { nick, role, isUser: true, programs: ['#loop-test'], harness: 'opencode' };
+};
+addAgent('lead', 'unassigned');
+addAgent('worker1', 'unassigned');
+addAgent('worker2', 'unassigned');
+
+applyCommand(state, 'leader.vote', { channelId: '#loop-test', candidate: 'lead' }, 'worker1');
+applyCommand(state, 'leader.vote', { channelId: '#loop-test', candidate: 'lead' }, 'worker2');
+check('agents elect a leader', state.leader.nick === 'lead', state.leader.nick);
+check('winner gets the leader role', state.agents.lead.role === 'leader');
+
+const intel = { phase: 'recon', commands: 'curl -i https://t/actuator', request: 'GET /x', response: 'HTTP 200' };
+const add = (payload, actor) => applyCommand(state, 'graph.node.add', payload, actor);
+const plan = add({ channelId: '#loop-test', kind: 'plan', label: 'plan round 1' }, 'lead').result.node;
+const i1 = add({ channelId: '#loop-test', kind: 'intent', label: 'intent one', state: 'open' }, 'lead').result.node;
+const i2 = add({ channelId: '#loop-test', kind: 'intent', label: 'intent two', state: 'open' }, 'lead').result.node;
+check('plan node accepted', plan.kind === 'plan');
+
+check('agent claims an open intent', applyCommand(state, 'intent.claim', { channelId: '#loop-test', intentId: i1.id }, 'worker1').result.node.state === 'running');
+check('leader assigns another intent', applyCommand(state, 'intent.assign', { channelId: '#loop-test', intentId: i2.id, assignee: 'worker2' }, 'lead').result.node.assignee === 'worker2');
+
+let nonLeaderBlocked = false;
+try {
+  applyCommand(state, 'intent.assign', { channelId: '#loop-test', intentId: i2.id, assignee: 'worker1' }, 'worker1');
+} catch (error) {
+  nonLeaderBlocked = error.status === 403;
+}
+check('non-leader cannot assign', nonLeaderBlocked);
+
+const fact = add({ channelId: '#loop-test', kind: 'fact', label: 'fact: endpoint reachable', intel, intentId: i1.id }, 'worker1').result.node;
+const afterFact = state.graphs['#loop-test'].nodes.find((node) => node.id === i1.id);
+check('positive fact keeps the intent running', afterFact.state === 'running');
+check('positive fact counts an attempt', afterFact.attempts === 1);
+check('fact is linked with yields', state.graphs['#loop-test'].edges.some((edge) => edge.from === i1.id && edge.to === fact.id && edge.label === 'yields'));
+
+const neg = add({ channelId: '#loop-test', kind: 'negative-test', label: 'negative: auth enforced', intel, intentId: i1.id }, 'worker1').result.node;
+const afterNeg = state.graphs['#loop-test'].nodes.find((node) => node.id === i1.id);
+check('negative test stops the intent', afterNeg.state === 'stopped');
+check('negative test frees the agent', afterNeg.assignee === undefined);
+check('negative test is linked with yields', state.graphs['#loop-test'].edges.some((edge) => edge.from === i1.id && edge.to === neg.id));
+
+let stoppedBlocked = false;
+try {
+  applyCommand(state, 'intent.claim', { channelId: '#loop-test', intentId: i1.id }, 'worker2');
+} catch (error) {
+  stoppedBlocked = error.status === 409;
+}
+check('stopped intent cannot be claimed', stoppedBlocked);
+check('other agents claim the remaining intent', applyCommand(state, 'intent.claim', { channelId: '#loop-test', intentId: i2.id }, 'worker2').result.node.state === 'running');
+
+let restartBlocked = false;
+try {
+  applyCommand(state, 'leader.reset', {}, 'worker1');
+} catch (error) {
+  restartBlocked = error.status === 403;
+}
+check('only admin restarts an election', restartBlocked);
+
+if (failures.length) { console.error(`\n${failures.length} lifecycle check(s) failed`); process.exit(1); }
+console.log('\nlifecycle checks passed');

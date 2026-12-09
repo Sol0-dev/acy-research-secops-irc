@@ -18,6 +18,7 @@ export function focusBrief(state, tasks = []) {
   const focus = state?.focus ?? null;
   const goal = String(focus?.goal ?? state?.docsGoal ?? '').trim();
   const channelId = focus?.channelId ?? null;
+  const leader = state?.leader?.nick ?? null;
   const graph = channelId ? state?.graphs?.[channelId] : null;
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const countKind = (...kinds) =>
@@ -39,8 +40,10 @@ export function focusBrief(state, tasks = []) {
         !['done', 'stopped', 'exhausted'].includes(node.state)
     ).length,
   };
-  let stage = 'plan together: write one plan node, then split it into shared intents';
-  if (flow.plans > 0 && flow.intents === 0) {
+  let stage = leader
+    ? 'plan together: write one plan node, then split it into shared intents'
+    : 'elect a leader: every agent votes for one teammate, then plan together';
+  if (leader && flow.plans > 0 && flow.intents === 0) {
     stage = 'turn the plan into shared intents, then let the leader assign one per agent';
   } else if (flow.unassignedIntents > 0) {
     stage = `leader: assign ${flow.unassignedIntents} unassigned intent(s), one agent each`;
@@ -63,6 +66,7 @@ export function focusBrief(state, tasks = []) {
     next
       ? `next task: ${next.taskId} "${next.title}".`
       : 'next task: pick a goal intent and create one.',
+    leader ? `leader: @${leader}.` : 'leader: not elected - vote now.',
     `stage: ${stage}.`,
     `flow start ${flow.starts} · goal ${flow.goals} · intents ${flow.intents} (open ${flow.openIntents}) · facts ${flow.facts} · findings ${flow.findings}.`,
     `tasks queued ${queued.length} · claimed ${claimed.length} · done ${done.length}.`,
@@ -79,6 +83,7 @@ export function focusBrief(state, tasks = []) {
       total: tasks.length,
     },
     flow,
+    leader,
     stage,
     nextTask: next,
   };

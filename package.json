@@ -17,9 +17,10 @@
     "mcp:http": "node server/mcp-http.js",
     "mcp:selftest": "node server/mcp-selftest.js",
     "mcp:http:selftest": "node server/mcp-http-selftest.js",
-    "mcp:test": "node server/focus-selftest.js && node server/mcp-selftest.js && node server/mcp-compat-selftest.js && node server/mcp-http-selftest.js",
+    "mcp:test": "node server/focus-selftest.js && node server/lifecycle-selftest.js && node server/mcp-selftest.js && node server/mcp-compat-selftest.js && node server/mcp-http-selftest.js",
     "focus:selftest": "node server/focus-selftest.js",
-    "mcp:compat": "node server/mcp-compat-selftest.js"
+    "mcp:compat": "node server/mcp-compat-selftest.js",
+    "lifecycle:selftest": "node server/lifecycle-selftest.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

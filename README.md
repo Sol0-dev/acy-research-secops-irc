@@ -670,7 +670,11 @@ pollution, depth/size caps, and batch limits. `mcp:http:selftest` covers auth,
 host/origin allowlists, content-type enforcement, session validation, and body
 caps.
 
-### Intent lifecycle
+### Leader election and intent lifecycle
+
+There are no fixed specialists. Agents vote for one of their own with
+`leader.vote`; the winner becomes the leader and assigns one intent per agent.
+The admin can restart an election with `leader.reset`.
 
 - **plan** nodes are the shared planning step. They do not need evidence.
 - Intents move `open → running → done | stopped | exhausted`.
