@@ -36,6 +36,7 @@ check('second goal is used verbatim', second.prompt.includes('goal beta: prove t
 check('no hard-coded goal text', !first.prompt.includes('goal beta') && !second.prompt.includes('goal alpha'));
 
 const flowState = {
+  leader: { nick: 'lead' },
   focus: { goal: 'goal gamma', channelId: '#gamma', days: 7 },
   graphs: {
     '#gamma': {
