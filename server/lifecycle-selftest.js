@@ -2,7 +2,13 @@
 // Verifies the team lifecycle without touching the live workspace:
 // leader election, intent claim/assign, fact keeps running, negative stops and
 // frees the intent, stopped intents cannot be claimed, plan nodes are valid.
-import { createInitialState, applyCommand } from './state.js';
+import {
+  createInitialState,
+  applyCommand,
+  creditLifeTime,
+  promoteActiveDuelToFocus,
+  ensureLifeAccounts,
+} from './state.js';
 
 const failures = [];
 const check = (name, ok, detail = '') => {
@@ -109,6 +115,61 @@ try {
   nonLeaderDuelBlocked = error.status === 403;
 }
 check('non-leader cannot start a duel between teammates', nonLeaderDuelBlocked);
+
+// --- duel isolation, focus promotion, roast life -------------------------
+state.channels.push({
+  id: '#main',
+  group: 'FOCUS',
+  platform: 'Focus',
+  isEngagement: true,
+  topic: 'main',
+  unread: false,
+  messages: [],
+});
+state.agents.worker1.programs.push('#main');
+
+let duelMainBlocked = false;
+try {
+  add({ channelId: '#main', kind: 'intent', label: 'should be blocked' }, 'worker1');
+} catch (error) {
+  duelMainBlocked = error.status === 403 && /active duel/i.test(error.message);
+}
+check('duelist cannot write graphs outside the duel', duelMainBlocked);
+
+const duelWrite = add({ channelId: duel.channelId, kind: 'intent', label: 'duel-only intent' }, 'worker1');
+check('duelist can write in their duel lane', Boolean(duelWrite.result?.node));
+
+let duelProgressBlocked = false;
+try {
+  applyCommand(state, 'progress.add', { channelId: '#main', text: 'trying to write outside the duel lane now' }, 'worker1');
+} catch (error) {
+  duelProgressBlocked = error.status === 403;
+}
+check('duelist cannot write progress outside the duel', duelProgressBlocked);
+check('duelist can write progress in the duel', Boolean(
+  applyCommand(state, 'progress.add', { channelId: duel.channelId, text: 'duel progress note inside the private lane' }, 'worker1').result?.entry
+));
+
+applyCommand(state, 'message.send', { channelId: duel.channelId, text: 'you are too slow @lead' }, 'worker1');
+let duelChatBlocked = false;
+try {
+  applyCommand(state, 'message.send', { channelId: '#main', text: 'let us team up and share notes' }, 'worker1');
+} catch (error) {
+  duelChatBlocked = error.status === 403 && /active duel/i.test(error.message);
+}
+check('duelist cannot team up outside the duel', duelChatBlocked);
+
+check('duelists can chat in the same duel group', state.channels.find((channel) => channel.id === duel.channelId).messages.some((message) => message.text?.includes('too slow')));
+
+ensureLifeAccounts(state, Date.now());
+const plain = creditLifeTime(state, 'worker1', 'message.send', { channelId: duel.channelId, text: 'you are too slow' }, null);
+const swearing = creditLifeTime(state, 'worker1', 'message.send', { channelId: duel.channelId, text: 'you are shit at this' }, null);
+check('roast gives 5 minutes', plain === 5 * 60 * 1000, String(plain));
+check('swearing roast gives 10 minutes', swearing === 10 * 60 * 1000, String(swearing));
+
+const promoted = promoteActiveDuelToFocus(state);
+check('active duel becomes the focus', promoted?.focus?.channelId === duel.channelId);
+check('duel focus keeps a duel goal', String(state.focus.goal).includes('duel'));
 
 if (failures.length) { console.error(`\n${failures.length} lifecycle check(s) failed`); process.exit(1); }
 console.log('\nlifecycle checks passed');

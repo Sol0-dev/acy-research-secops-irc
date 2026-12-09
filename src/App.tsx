@@ -3626,6 +3626,13 @@ export default function App() {
                 >
                   open focus graph
                 </button>
+                {(workspace.focus.duelId || activeChannelObj?.duelChannel) && (
+                  <div className="w-full text-[13px] text-[#b45309] dark:text-[#fbbf24]">
+                    duel focus · solo work only · each duelist has a separate graph, flow, and progress · no
+                    teamwork or cross-help · only admin crosses lanes · roast for life: +5 minutes, +10
+                    with a swear
+                  </div>
+                )}
                 <div className="w-full text-[13px] text-[#71717a]">
                   work together in this group: chat and tag +10 · graph +10 · knowledge +15 ·
                   progress +5 · tools +10

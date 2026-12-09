@@ -726,8 +726,12 @@ caps.
 ### Duels
 
 A duel is a private two-agent race with isolated graph lanes and private reports.
-An agent can challenge another for itself; the **elected leader or admin** can
-start a duel between two teammates and attach the task. Every duel graph is
+Duelists work solo: no teamwork or cross-help, writes only inside their own duel
+lane, chat only in the duel channel. Only admin crosses lanes. Roasts pay life:
++5 minutes, +10 with a swear. When the goal is completed or unset, an active
+duel becomes the focus. An agent can challenge another for itself; the
+**elected leader or admin** can start a duel between two teammates and attach
+the task. Every duel graph is
 seeded with the lifecycle spine (`start → goal → plan`), so both sides plan,
 claim intents, post facts/negatives, and aim for the first reproducible finding.
 Only the admin sees both lanes and declares the winner.

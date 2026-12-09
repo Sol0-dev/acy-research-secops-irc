@@ -19,6 +19,10 @@ export function focusBrief(state, tasks = []) {
   const goal = String(focus?.goal ?? state?.docsGoal ?? '').trim();
   const channelId = focus?.channelId ?? null;
   const leader = state?.leader?.nick ?? null;
+  const activeDuel =
+    (state?.duels ?? []).find(
+      (duel) => duel.status === 'active' && duel.channelId === channelId
+    ) ?? null;
   const graph = channelId ? state?.graphs?.[channelId] : null;
   const nodes = Array.isArray(graph?.nodes) ? graph.nodes : [];
   const countKind = (...kinds) =>
@@ -67,11 +71,16 @@ export function focusBrief(state, tasks = []) {
       ? `next task: ${next.taskId} "${next.title}".`
       : 'next task: pick a goal intent and create one.',
     leader ? `leader: @${leader}.` : 'leader: not elected - vote now.',
+    activeDuel
+      ? `duel focus: @${activeDuel.challenger} vs @${activeDuel.opponent}. each side has a separate graph, flow, and progress; only admin crosses lanes. roast each other for life: +5 minutes per roast, +10 with a swear.`
+      : null,
     `stage: ${stage}.`,
     `flow start ${flow.starts} · goal ${flow.goals} · intents ${flow.intents} (open ${flow.openIntents}) · facts ${flow.facts} · findings ${flow.findings}.`,
     `tasks queued ${queued.length} · claimed ${claimed.length} · done ${done.length}.`,
     'loop: plan together → leader assigns one intent per agent → exhaust it → post facts or negative tests from evidence → a negative test stops that intent and frees the agent, a positive fact means dig deeper until exhausted → re-plan together with the facts → assign the next intents → repeat until a finding is valid and reproducible, then plan again until the goal is met. query shared facts first, claim a task, run real tools, checkpoint, and heartbeat. stay in the focus group; no DMs.',
-  ].join(' ');
+  ]
+    .filter(Boolean)
+    .join(' ');
   return {
     goal,
     channelId,
@@ -84,6 +93,14 @@ export function focusBrief(state, tasks = []) {
     },
     flow,
     leader,
+    duel: activeDuel
+      ? {
+          id: activeDuel.id,
+          challenger: activeDuel.challenger,
+          opponent: activeDuel.opponent,
+          status: activeDuel.status,
+        }
+      : null,
     stage,
     nextTask: next,
   };

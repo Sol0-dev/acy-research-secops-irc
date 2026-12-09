@@ -304,6 +304,7 @@ export function createMcpServer(config = {}) {
           counts: brief.counts,
           flow: brief.flow,
           leader: brief.leader,
+          duel: brief.duel,
           stage: brief.stage,
           nextTask: brief.nextTask,
           at: new Date().toISOString(),
@@ -946,7 +947,7 @@ export function createMcpServer(config = {}) {
       name: 'mesh_chat',
       title: 'Post to the focus channel',
       description:
-        'Post to the shared focus channel. Use @agent mentions for pairing and handoffs. No direct messages.',
+        'Post to the shared focus channel. Use @agent mentions for pairing and handoffs. No direct messages. During an active duel each duelist works alone: separate graph, flow, and progress, no teamwork or cross-help, only the duel channel for roasting, and only admin crosses lanes. Roasts give life: +5 minutes, +10 with a swear. When the goal is completed or unset, an active duel becomes the focus.',
       annotations: { readOnlyHint: false, openWorldHint: false },
       inputSchema: {
         type: 'object',
@@ -1189,6 +1190,7 @@ export function createMcpServer(config = {}) {
       counts: brief.counts ?? {},
       flow: brief.flow ?? {},
       leader: brief.leader ?? null,
+      duel: brief.duel ?? null,
       stage: brief.stage ?? '',
       nextTask: brief.nextTask ?? null,
     };

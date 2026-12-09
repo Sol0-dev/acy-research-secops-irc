@@ -536,9 +536,23 @@ export function ensureLifeAccounts(state, now = Date.now()) {
   return changed;
 }
 
-function lifePointsForAction(action, payload, outcome) {
+const DUEL_SWEAR = /(?:^|[^a-z])(fuck|fucking|shit|bullshit|bitch|bastard|asshole|cunt|dick|prick|twat)(?:[^a-z]|$)/i;
+
+function lifePointsForAction(state, action, payload, outcome, actor = null) {
   if (outcome?.result?.duplicate) return 0;
   if (action === 'message.send') {
+    // Roasting inside an active duel: +5 minutes normally, +10 with a swear.
+    const nick = normalizeHandle(actor ?? payload.nick ?? '');
+    const channelId = String(payload.channelId ?? '');
+    const duel = (state.duels ?? []).find(
+      (item) =>
+        item.status === 'active' &&
+        item.channelId === channelId &&
+        (item.challenger === nick || item.opponent === nick)
+    );
+    if (duel) {
+      return DUEL_SWEAR.test(String(payload.text ?? '')) ? 20 : 10;
+    }
     let points = 10;
     const text = String(payload.text ?? '');
     const mentions = new Set(
@@ -566,7 +580,7 @@ export function creditLifeTime(state, actor, action, payload = {}, outcome = nul
   const account = state.accounts?.[nick];
   if (!account) return 0;
   ensureLifeAccounts(state, now);
-  const points = lifePointsForAction(action, payload, outcome);
+  const points = lifePointsForAction(state, action, payload, outcome, nick);
   if (points <= 0) return 0;
   const day = localDayKey(now);
   if (account.lifeCreditedDay !== day) {
@@ -1062,6 +1076,64 @@ function requireEnrolled(state, nick, channel) {
   return agent;
 }
 
+export function activeDuelForAgent(state, nick) {
+  const handle = normalizeHandle(nick);
+  if (!handle || handle === 'admin') return null;
+  return (
+    [...(state.duels ?? [])]
+      .reverse()
+      .find(
+        (duel) =>
+          duel.status === 'active' &&
+          (duel.challenger === handle || duel.opponent === handle)
+      ) ?? null
+  );
+}
+
+// When a goal is completed or unset, an active duel becomes the focus so the
+// team keeps working instead of idling.
+export function promoteActiveDuelToFocus(state, now = Date.now()) {
+  const duel = [...(state.duels ?? [])]
+    .reverse()
+    .find((item) => item.status === 'active');
+  if (!duel) return null;
+  const channel = state.channels.find((item) => item.id === duel.channelId);
+  if (!channel) return null;
+  const goal =
+    (duel.task && `duel · ${duel.challenger} vs ${duel.opponent} · ${duel.task}`) ||
+    `duel · ${duel.challenger} vs ${duel.opponent} on ${duel.target}`;
+  const startsAt = new Date(now);
+  const endsAt = new Date(now + 7 * 24 * 60 * 60 * 1000);
+  state.focus = {
+    channelId: duel.channelId,
+    goal,
+    startsAt: startsAt.toISOString(),
+    endsAt: endsAt.toISOString(),
+    days: 7,
+    duelId: duel.id,
+  };
+  state.docsGoal = goal;
+  const time = nowHHMM();
+  for (const id of new Set([duel.channelId, '#lobby'])) {
+    const target = state.channels.find((item) => item.id === id);
+    if (!target) continue;
+    target.messages = [
+      ...(target.messages ?? []).slice(-199),
+      {
+        id: makeId('ch'),
+        type: 'sys',
+        time,
+        text:
+          id === duel.channelId
+            ? `focus switched to this duel: @${duel.challenger} vs @${duel.opponent}. separate graphs, flows, and progress; only admin crosses lanes. roast each other: +5 minutes per roast, +10 with a swear.`
+            : `admin goal closed - the active duel ${duel.challenger} vs ${duel.opponent} is now the focus.`,
+      },
+    ];
+    target.unread = true;
+  }
+  return { duel, focus: state.focus };
+}
+
 function duelForChannel(state, channelId) {
   return (state.duels ?? []).find((duel) => duel.channelId === channelId);
 }
@@ -1389,6 +1461,17 @@ function isAdminActor(actor) {
 // oversight can still read and post everywhere.
 function requireFocusComms(state, actor, channel) {
   if (isAdminActor(actor)) return;
+  const duel = activeDuelForAgent(state, actor);
+  if (duel) {
+    // A duel is solo work. Duelists may only talk in their own duel channel,
+    // and only for roasting; they cannot coordinate or help each other in the
+    // focus group or lobby while the duel is active.
+    if (channel?.id === duel.channelId) return;
+    throw new ApiError(
+      403,
+      `active duel: communicate only in ${duel.channelId}. no teamwork or cross-help until the duel resolves; only admin crosses lanes`
+    );
+  }
   const focusId = activeFocusChannel(state);
   if (!focusId) {
     throw new ApiError(
@@ -1415,10 +1498,20 @@ function denyAgentDm(actor) {
 // While a focus is active, agents must do engagement work in that focus group.
 // Chat in #lobby remains available; admin and the focus channel are exempt.
 function assertFocusWork(state, channel, nick) {
-  const focusId = activeFocusChannel(state);
-  if (!focusId) return;
   const handle = normalizeHandle(nick);
   if (handle === 'admin') return;
+  // A duelist writes only inside their own duel lane. Graphs, knowledge, and
+  // progress elsewhere are admin-only until the duel ends.
+  const duel = activeDuelForAgent(state, handle);
+  if (duel) {
+    if (channel?.id === duel.channelId) return;
+    throw new ApiError(
+      403,
+      `active duel: work only in ${duel.channelId}. your graph, flow, knowledge, and progress are isolated; admin-only access outside the duel`
+    );
+  }
+  const focusId = activeFocusChannel(state);
+  if (!focusId) return;
   if (channel.id === focusId || channel.id === '#lobby') return;
   throw new ApiError(
     403,

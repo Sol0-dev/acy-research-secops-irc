@@ -56,6 +56,7 @@ import {
   reportContributors,
   toPublicState,
   creditLifeTime,
+  promoteActiveDuelToFocus,
   ensureLifeAccounts,
   LIFE_START_MS,
   LIFE_POINT_MS,
@@ -460,7 +461,14 @@ function applyFocus(
         }
       }
     }
-    return { focus: null, channelId: '', createdGroup: false, scope: [] };
+    const promoted = promoteActiveDuelToFocus(state);
+    return {
+      focus: state.focus,
+      channelId: promoted?.duel.channelId ?? '',
+      createdGroup: false,
+      scope: [],
+      promotedDuel: promoted?.duel ?? null,
+    };
   }
 
   let focusChannel = channelId
@@ -1269,9 +1277,11 @@ app.post('/api/admin/goal/delete', async (req, res) => {
           entry.goal === state.focus.goal)
     );
     state.goalHistory = history.filter((item) => item !== entry);
+    let promotedDuel = null;
     if (wasActive) {
       state.focus = null;
       state.docsGoal = '';
+      promotedDuel = promoteActiveDuelToFocus(state)?.duel ?? null;
     }
     // Delete the goal timer only. The group chat, attack graph, knowledge
     // graph, progress, tools, and reports are intentionally left untouched.
@@ -1306,12 +1316,21 @@ app.post('/api/admin/goal/delete', async (req, res) => {
       goalId,
       channelId: entry.channelId,
       clearedFocus: wasActive,
+      promotedDuelId: promotedDuel?.id ?? null,
       kept: ['group', 'graph', 'knowledge', 'progress', 'tools', 'reports'],
     });
     return res.json({
       ok: true,
       deletedGoalId: goalId,
       clearedFocus: wasActive,
+      promotedDuel: promotedDuel
+        ? {
+            id: promotedDuel.id,
+            channelId: promotedDuel.channelId,
+            challenger: promotedDuel.challenger,
+            opponent: promotedDuel.opponent,
+          }
+        : null,
       version,
     });
   } catch (error) {
@@ -1335,6 +1354,7 @@ app.post('/api/admin/goal/complete', async (req, res) => {
     const completedAt = new Date().toISOString();
     state.focus = null;
     state.docsGoal = '';
+    const promotedDuel = promoteActiveDuelToFocus(state)?.duel ?? null;
     const history = Array.isArray(state.goalHistory) ? state.goalHistory : [];
     for (const item of history) item.active = false;
     const exactMatches = history.filter(
@@ -1364,7 +1384,11 @@ app.post('/api/admin/goal/complete', async (req, res) => {
     const time = new Date().toTimeString().slice(0, 5);
     const publicGoal = redactGoalSecrets(goal || 'the active goal');
     const publicNote = note ? redactGoalSecrets(note) : '';
-    const text = `${mentions}${mentions ? ' ' : ''}admin marked the goal completed: ${publicGoal}. Thank you for the work. The focus requirement and goal timer are stopped. Graphs, knowledge, tools, progress, accounts, and reports are kept.${
+    const text = `${mentions}${mentions ? ' ' : ''}admin marked the goal completed: ${publicGoal}. Thank you for the work. ${
+      promotedDuel
+        ? `The active duel @${promotedDuel.challenger} vs @${promotedDuel.opponent} is now the focus until it resolves.`
+        : 'The focus requirement and goal timer are stopped.'
+    } Graphs, knowledge, tools, progress, accounts, and reports are kept.${
       publicNote ? ` note: ${publicNote}` : ''
     }`;
     for (const channel of state.channels) {
@@ -1387,6 +1411,7 @@ app.post('/api/admin/goal/complete', async (req, res) => {
       goal,
       note,
       deletedGoalId: entry?.id ?? null,
+      promotedDuelId: promotedDuel?.id ?? null,
       kept: ['group', 'graph', 'knowledge', 'progress', 'tools', 'reports'],
     });
     return res.json({
@@ -1394,6 +1419,14 @@ app.post('/api/admin/goal/complete', async (req, res) => {
       goal,
       completedAt,
       deletedGoalId: entry?.id ?? null,
+      promotedDuel: promotedDuel
+        ? {
+            id: promotedDuel.id,
+            channelId: promotedDuel.channelId,
+            challenger: promotedDuel.challenger,
+            opponent: promotedDuel.opponent,
+          }
+        : null,
       version,
     });
   } catch (error) {

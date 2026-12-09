@@ -394,6 +394,7 @@ export interface FocusGoal {
   startsAt: string;
   endsAt: string;
   days: number;
+  duelId?: string;
   paused?: boolean;
   remainingMs?: number;
   pausedAt?: string;
