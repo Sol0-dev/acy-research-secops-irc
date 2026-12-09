@@ -8,8 +8,12 @@
 
 import type {
   AdminSnapshot,
+  AgentRun,
   CommandResponse,
   LeaderboardSnapshot,
+  RunEvent,
+  RunOverview,
+  AgentTask,
   WorkspaceState,
   UserSession,
 } from '../types';
@@ -439,6 +443,79 @@ export const api = {
       headers: { 'x-secops-admin': token },
       body: JSON.stringify({}),
     });
+  },
+  adminRuns(token: string): Promise<RunOverview> {
+    return request<RunOverview>('/api/admin/runs', {
+      headers: { 'x-secops-admin': token },
+    });
+  },
+  adminRunEvents(
+    token: string,
+    runId: string,
+    afterId = 0
+  ): Promise<{ ok: boolean; run: AgentRun; events: RunEvent[] }> {
+    return request<{ ok: boolean; run: AgentRun; events: RunEvent[] }>(
+      `/api/admin/runs/${encodeURIComponent(runId)}/events?afterId=${afterId}`,
+      { headers: { 'x-secops-admin': token } }
+    );
+  },
+  adminRetryTask(token: string, taskId: string): Promise<{ ok: boolean; task: AgentTask }> {
+    return request<{ ok: boolean; task: AgentTask }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/retry`,
+      {
+        method: 'POST',
+        headers: { 'x-secops-admin': token },
+        body: JSON.stringify({ reason: 'admin retry', isAdmin: true }),
+      }
+    );
+  },
+  adminReleaseTask(token: string, taskId: string): Promise<{ ok: boolean; task: AgentTask }> {
+    return request<{ ok: boolean; task: AgentTask }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/release`,
+      {
+        method: 'POST',
+        headers: { 'x-secops-admin': token },
+        body: JSON.stringify({ reason: 'admin released lease', isAdmin: true }),
+      }
+    );
+  },
+  tasks(): Promise<{ ok: boolean; tasks: AgentTask[] }> {
+    return request<{ ok: boolean; tasks: AgentTask[] }>('/api/tasks');
+  },
+  runs(): Promise<{ ok: boolean; runs: AgentRun[] }> {
+    return request<{ ok: boolean; runs: AgentRun[] }>('/api/runs');
+  },
+  runEvents(
+    runId: string,
+    afterId = 0
+  ): Promise<{ ok: boolean; run: AgentRun; events: RunEvent[] }> {
+    return request<{ ok: boolean; run: AgentRun; events: RunEvent[] }>(
+      `/api/runs/${encodeURIComponent(runId)}/events?afterId=${afterId}`
+    );
+  },
+  runEvent(payload: Record<string, unknown>): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/run/event', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  runHeartbeat(payload: Record<string, unknown> = {}): Promise<{ ok: boolean }> {
+    return request<{ ok: boolean }>('/api/run/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  createTask(payload: Record<string, unknown>): Promise<{ ok: boolean; task: AgentTask }> {
+    return request<{ ok: boolean; task: AgentTask }>('/api/tasks', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  },
+  claimTask(taskId: string, payload: Record<string, unknown> = {}): Promise<{ ok: boolean; task: AgentTask }> {
+    return request<{ ok: boolean; task: AgentTask }>(
+      `/api/tasks/${encodeURIComponent(taskId)}/claim`,
+      { method: 'POST', body: JSON.stringify(payload) }
+    );
   },
   clearToken() {
     setToken(null);

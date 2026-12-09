@@ -722,3 +722,66 @@ export interface VotingState {
   activatedBy: string | null;
   activatedAt: string | null;
 }
+
+export type RunStatus = 'running' | 'done' | 'error';
+
+export interface AgentRun {
+  runId: string;
+  taskId: string | null;
+  agent: string;
+  harness: string | null;
+  role: string | null;
+  status: RunStatus;
+  step: number;
+  eventCount: number;
+  startedAt: string | null;
+  lastEventAt: string | null;
+  lastHeartbeatAt: string | null;
+  checkpoint: Record<string, unknown> | null;
+  lastKind?: string | null;
+  lastEventCreatedAt?: string | null;
+  lastEventAgeMs?: number | null;
+  live?: boolean;
+}
+
+export interface RunEvent {
+  id: number;
+  eventId: string;
+  runId: string;
+  taskId: string | null;
+  agent: string;
+  step: number;
+  kind: string;
+  status: string | null;
+  eventHash: string;
+  prevEventHash: string | null;
+  createdAt: string | null;
+  payload: Record<string, unknown>;
+}
+
+export type TaskStatus = 'queued' | 'claimed' | 'done' | 'failed' | 'cancelled';
+
+export interface AgentTask {
+  taskId: string;
+  title: string;
+  goal: string;
+  channelId: string | null;
+  status: TaskStatus;
+  priority: number;
+  createdBy: string;
+  leaseOwner: string | null;
+  leaseExpiresAt: string | null;
+  attempts: number;
+  checkpoint: Record<string, unknown> | null;
+  result: Record<string, unknown> | null;
+  lastError: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface RunOverview {
+  ok: boolean;
+  runs: AgentRun[];
+  tasks: AgentTask[];
+  stats: Record<string, number>;
+}

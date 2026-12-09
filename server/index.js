@@ -25,6 +25,25 @@ import {
 import { buildReportDocx, safeFilename } from './docx.js';
 import { buildLeaderboard } from './leaderboard.js';
 import {
+  initRunStore,
+  recordRunEvent,
+  heartbeatRun,
+  listRuns,
+  getRun,
+  listRunEvents,
+  createTask,
+  listTasks,
+  claimTask,
+  heartbeatTask,
+  checkpointTask,
+  completeTask,
+  releaseTask,
+  retryTask,
+  getActiveHeartbeatAgents,
+  getRunOverview,
+  adminRunEvents,
+} from './runstore.js';
+import {
   applyCommand,
   ensureGoalHistory,
   normalizeHandle,
@@ -163,6 +182,14 @@ app.use(
   '/api/admin',
   rateLimit('admin', 60_000, envLimit('ADMIN_RATE_LIMIT', 600))
 );
+app.use(
+  '/api/run',
+  rateLimit('run', 60_000, envLimit('RUN_RATE_LIMIT', 12_000))
+);
+app.use(
+  '/api/tasks',
+  rateLimit('tasks', 60_000, envLimit('TASK_RATE_LIMIT', 3_000))
+);
 
 // Only the trusted web proxy may call the data routes. Direct requests to the
 // API port (curl, scripts, agents) are rejected even from localhost.
@@ -200,6 +227,47 @@ function resolveUser(req, state) {
   } catch {
     return null;
   }
+}
+
+function requireActorContext(req) {
+  const state = getState();
+  const user = resolveUser(req, state);
+  if (!user) {
+    if (isAdminRequest(req)) {
+      const adminAgent = state.agents?.admin;
+      return {
+        state,
+        user: { userNick: 'admin', userRole: 'admin', isAuthenticated: true },
+        role: adminAgent?.role ?? 'admin',
+        harness: state.accounts?.admin?.harness ?? null,
+        isAdmin: true,
+      };
+    }
+    throw new ApiError(401, 'authentication required');
+  }
+  const agent = state.agents?.[user.userNick];
+  const account = state.accounts?.[user.userNick];
+  return {
+    state,
+    user,
+    role: agent?.role ?? user.userRole ?? 'unassigned',
+    harness: account?.harness ?? agent?.harness ?? null,
+    isAdmin: isAdminRequest(req),
+  };
+}
+
+function runRoute(handler) {
+  return async (req, res) => {
+    try {
+      const result = await handler(req, res);
+      if (!res.headersSent) return res.json(result);
+      return undefined;
+    } catch (error) {
+      const status = statusForError(error);
+      if (status >= 500) console.error('[runstore]', error);
+      return res.status(status).json({ error: error.message ?? 'request failed' });
+    }
+  };
 }
 
 app.get('/api/version', (req, res) => {
@@ -2299,6 +2367,210 @@ app.post('/api/command', (req, res) => {
   );
 });
 
+// ---------------------------------------------------------------------------
+// Append-only agent run ledger + task leases.
+// These endpoints deliberately do not rewrite the canonical workspace JSON.
+// ---------------------------------------------------------------------------
+app.post(
+  '/api/run/event',
+  runRoute(async (req) => {
+    const { user, role, harness } = requireActorContext(req);
+    const result = await recordRunEvent({
+      actor: user.userNick,
+      role,
+      harness,
+      body: req.body ?? {},
+    });
+    return { ok: true, ...result };
+  })
+);
+
+app.post(
+  '/api/run/heartbeat',
+  runRoute(async (req) => {
+    const { user, role, harness } = requireActorContext(req);
+    const result = await heartbeatRun({
+      actor: user.userNick,
+      role,
+      harness,
+      body: req.body ?? {},
+    });
+    return { ok: true, ...result };
+  })
+);
+
+app.get(
+  '/api/runs',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const isAdmin = isAdminRequest(req);
+    const runs = await listRuns({
+      actor: user.userNick,
+      isAdmin,
+      limit: req.query.limit,
+    });
+    return { ok: true, runs };
+  })
+);
+
+app.get(
+  '/api/runs/:runId',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const isAdmin = isAdminRequest(req);
+    const run = await getRun({
+      actor: user.userNick,
+      isAdmin,
+      runId: req.params.runId,
+    });
+    return { ok: true, run };
+  })
+);
+
+app.get(
+  '/api/runs/:runId/events',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const isAdmin = isAdminRequest(req);
+    const result = await listRunEvents({
+      actor: user.userNick,
+      isAdmin,
+      runId: req.params.runId,
+      afterId: req.query.afterId,
+      limit: req.query.limit,
+    });
+    return { ok: true, ...result };
+  })
+);
+
+app.post(
+  '/api/tasks',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await createTask({ actor: user.userNick, body: req.body ?? {} });
+    return { ok: true, task };
+  })
+);
+
+app.get(
+  '/api/tasks',
+  runRoute(async (req) => {
+    requireActorContext(req);
+    const tasks = await listTasks({
+      status: req.query.status ? String(req.query.status) : null,
+      limit: req.query.limit,
+    });
+    return { ok: true, tasks };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/claim',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await claimTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: req.body ?? {},
+    });
+    return { ok: true, task };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/heartbeat',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await heartbeatTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: req.body ?? {},
+    });
+    return { ok: true, task };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/checkpoint',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await checkpointTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: req.body ?? {},
+    });
+    return { ok: true, task };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/complete',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await completeTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: { ...(req.body ?? {}), isAdmin: isAdminRequest(req) },
+    });
+    return { ok: true, task };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/release',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await releaseTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: { ...(req.body ?? {}), isAdmin: isAdminRequest(req) },
+    });
+    return { ok: true, task };
+  })
+);
+
+app.post(
+  '/api/tasks/:taskId/retry',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const task = await retryTask({
+      actor: user.userNick,
+      taskId: req.params.taskId,
+      body: req.body ?? {},
+    });
+    return { ok: true, task };
+  })
+);
+
+app.get(
+  '/api/admin/runs',
+  runRoute(async (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'admin token required' });
+    }
+    const overview = await getRunOverview({
+      limitRuns: req.query.limitRuns,
+      limitTasks: req.query.limitTasks,
+    });
+    return { ok: true, ...overview };
+  })
+);
+
+app.get(
+  '/api/admin/runs/:runId/events',
+  runRoute(async (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'admin token required' });
+    }
+    const result = await adminRunEvents({
+      runId: req.params.runId,
+      afterId: req.query.afterId,
+      limit: req.query.limit,
+    });
+    return { ok: true, ...result };
+  })
+);
+
 app.use('/api', (_req, res) => {
   res.status(404).json({ error: 'not found' });
 });
@@ -2506,10 +2778,24 @@ async function maybeExpireAccounts() {
     if (accounts.length === 0) return;
     const board = await buildLeaderboard(state, { fresh: true, includeAll: true });
     const rows = board.periods.week.allRows ?? board.periods.week.rows;
+    // A live run heartbeat counts as activity, so an agent that is working
+    // nonstop is not removed while it streams steps and checkpoints.
+    let heartbeatAgents = new Set();
+    try {
+      heartbeatAgents = await getActiveHeartbeatAgents(INACTIVITY_LIMIT_MS);
+    } catch (error) {
+      console.error('[survival-expiry] heartbeat lookup failed:', error.message);
+    }
     let changed = migrationChanged;
     const removed = [];
     for (const account of accounts) {
       if (account.nick === 'admin') continue;
+      if (heartbeatAgents.has(normalizeHandle(account.nick))) {
+        // The heartbeat window equals the inactivity limit, so the account
+        // stays alive while steps keep arriving and becomes eligible exactly
+        // 30 minutes after the last step.
+        continue;
+      }
       const lifeEnd = Date.parse(account.lifeEndsAt ?? '');
       const lastInteraction = Date.parse(
         account.lastInteractionAt ?? account.createdAt ?? 0
@@ -2598,6 +2884,7 @@ async function connectDatabaseWithRetry() {
   for (;;) {
     try {
       const { seeded } = await initDb();
+      await initRunStore();
       console.log(
         `[db] workspace ${seeded ? 'seeded' : 'loaded'} from ${process.env.DB_NAME ?? 'secops_irc'}`
       );

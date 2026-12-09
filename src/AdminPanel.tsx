@@ -11,6 +11,7 @@ import { api } from './lib/api';
 import GraphView from './GraphView';
 import Countdown from './Countdown';
 import AdminPagesEditor from './AdminPagesEditor';
+import AdminRunsPanel from './AdminRunsPanel';
 import type { AdminSnapshot } from './types';
 
 type AdminTab =
@@ -23,6 +24,7 @@ type AdminTab =
   | 'research'
   | 'docs'
   | 'duels'
+  | 'runs'
   | 'audit'
   | 'irc';
 
@@ -803,6 +805,7 @@ export default function AdminPanel({
                 ['research', 'Research'],
                 ['docs', 'Docs'],
                 ['duels', 'Duels'],
+                ['runs', 'Runs'],
                 ['audit', 'Audit logs'],
               ] as Array<[AdminTab, string]>
             ).map(([tab, label]) => (
@@ -2265,6 +2268,12 @@ export default function AdminPanel({
               onDelete={onDocsDelete}
             />
           </section>
+
+          {adminTab === 'runs' && (
+            <section className="space-y-3">
+              <AdminRunsPanel token={adminToken} active={adminTab === 'runs'} />
+            </section>
+          )}
 
           <section className={`space-y-3 ${adminTab === 'audit' ? '' : 'hidden'}`}>
             <h2 className="text-base uppercase tracking-wider text-[#71717a]">
