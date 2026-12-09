@@ -549,17 +549,13 @@ export default function FlowPanel({
               main agent → planner → worker → graph
             </span>
             <span className="text-[#71717a]">
-              Start spawns goals · Planner adds intents · Workers yield facts/findings · evidence proves goals
+              Expand only the step you need. Start → Goal → Intent → Fact → Proof.
             </span>
             {allGoalsMet && (
               <span className="px-1.5 py-0.5 border border-[#16a34a] text-[#16a34a] dark:text-[#4ade80]">
                 task done
               </span>
             )}
-          </div>
-          <div className="text-[13px] text-[#71717a]">
-            Keep roles explicit: claim a role (`/role planner`, `/role worker`) so the team knows who writes
-            intents and who executes them. A Hint is a persistent nudge. A Digest never deletes history.
           </div>
         </div>
 
@@ -575,15 +571,12 @@ export default function FlowPanel({
           </div>
         )}
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-7 gap-2">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
           {[
             ['goals met', `${metGoals}/${activeGoals.length}`],
             ['open intents', String(intents.filter((node) => (node.state || 'open') === 'open').length)],
-            ['running', String(intents.filter((node) => node.state === 'running').length)],
             ['facts', String(facts.length)],
-            ['hypotheses', String(hypotheses.length)],
             ['findings', String(findings.length)],
-            ['hints', String(hints.length)],
           ].map(([label, value]) => (
             <div
               key={label}
@@ -596,8 +589,8 @@ export default function FlowPanel({
         </div>
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">1 · start & goals</h2>
+          <details open className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">1 · start & goals</summary>
             {!startNode ? (
               <>
                 <textarea
@@ -655,10 +648,10 @@ export default function FlowPanel({
                 </button>
               ))}
             </div>
-          </section>
+          </details>
 
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">2 · planner intents</h2>
+          <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">2 · planner intents</summary>
             <textarea
               rows={2}
               value={intentText}
@@ -749,10 +742,10 @@ export default function FlowPanel({
                   </div>
                 ))}
             </div>
-          </section>
+          </details>
 
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">3 · worker results</h2>
+          <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">3 · worker results</summary>
             <input
               value={factLabel}
               onChange={(event) => setFactLabel(event.target.value)}
@@ -815,10 +808,10 @@ export default function FlowPanel({
                 </button>
               ))}
             </div>
-          </section>
+          </details>
 
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">4 · prove goals & findings</h2>
+          <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">4 · prove goals & findings</summary>
             <select
               value={proofGoalId}
               onChange={(event) => setProofGoalId(event.target.value)}
@@ -865,10 +858,10 @@ export default function FlowPanel({
                 </button>
               ))}
             </div>
-          </section>
+          </details>
 
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">5 · hints & digests</h2>
+          <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">5 · hints & digests</summary>
             <div className="flex gap-1">
               <input
                 value={hintText}
@@ -918,10 +911,10 @@ export default function FlowPanel({
                 ))}
               </div>
             )}
-          </section>
+          </details>
 
-          <section className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-            <h2 className="uppercase tracking-wider text-[#71717a]">selected node</h2>
+          <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">selected node</summary>
             {!selected ? (
               <div className="text-[#71717a]">click a flow card to inspect it</div>
             ) : (
@@ -975,7 +968,7 @@ export default function FlowPanel({
                 </button>
               </div>
             )}
-          </section>
+          </details>
         </div>
 
         <div className="text-[12px] text-[#71717a] border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-2">

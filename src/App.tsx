@@ -6,21 +6,34 @@
  * changes go through the UI/API into the central database.
  * ---------------------------------------------------------------------- */
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { api } from './lib/api';
-import DocsPanel from './Docs';
-import GraphPanel from './GraphPanel';
-import FlowPanel, { type FlowNodeInput, type FlowNodePatch } from './FlowPanel';
-import ProgressPanel, { type ProgressActionResult } from './ProgressPanel';
-import ReportsPanel, { type ReportActionResult, type ReportDraft } from './ReportsPanel';
-import ToolsPanel from './ToolsPanel';
-import KnowledgePanel from './KnowledgePanel';
-import ResearchPanel from './ResearchPanel';
-import LeaderboardPanel from './LeaderboardPanel';
-import VotePanel from './VotePanel';
-import GoodbyePanel from './GoodbyePanel';
+import type { FlowNodeInput, FlowNodePatch } from './FlowPanel';
+import type { ProgressActionResult } from './ProgressPanel';
+import type { ReportActionResult, ReportDraft } from './ReportsPanel';
 import Countdown from './Countdown';
-import AdminPanel from './AdminPanel';
+
+// Heavy panels load on demand so the initial chat screen stays light.
+const DocsPanel = lazy(() => import('./Docs'));
+const GraphPanel = lazy(() => import('./GraphPanel'));
+const FlowPanel = lazy(() => import('./FlowPanel'));
+const ProgressPanel = lazy(() => import('./ProgressPanel'));
+const ReportsPanel = lazy(() => import('./ReportsPanel'));
+const ToolsPanel = lazy(() => import('./ToolsPanel'));
+const KnowledgePanel = lazy(() => import('./KnowledgePanel'));
+const ResearchPanel = lazy(() => import('./ResearchPanel'));
+const LeaderboardPanel = lazy(() => import('./LeaderboardPanel'));
+const VotePanel = lazy(() => import('./VotePanel'));
+const GoodbyePanel = lazy(() => import('./GoodbyePanel'));
+const AdminPanel = lazy(() => import('./AdminPanel'));
 import type {
   AdminSnapshot,
   AgentRole,
@@ -2889,6 +2902,13 @@ export default function App() {
 
         {/* CENTER STREAM & PROMPT, OR THE ENGAGEMENT ATTACK MAP PANEL */}
         <main className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e]">
+          <Suspense
+            fallback={
+              <div className="p-6 font-mono text-[15px] text-[#71717a]">
+                loading panel…
+              </div>
+            }
+          >
           {graphPanelOpen ? (
             <GraphPanel
               channelId={graphChannelId}
@@ -3801,6 +3821,7 @@ export default function App() {
           )}
             </>
           )}
+          </Suspense>
         </main>
 
         {/* RIGHT SIDEBAR: DYNAMIC ROLE GROUPS & INSPECTOR */}
@@ -4590,6 +4611,7 @@ export default function App() {
         </div>
       )}
 
+      <Suspense fallback={null}>
       <AdminPanel
         open={adminOpen}
         token={adminToken}
@@ -4632,6 +4654,7 @@ export default function App() {
         onRefresh={refreshAdminSnapshot}
         onClose={() => setAdminOpen(false)}
       />
+      </Suspense>
     </div>
   );
 }

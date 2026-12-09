@@ -29,3 +29,80 @@ body,
 body {
   margin: 0;
 }
+
+/* -------------------------------------------------------------------------
+ * UX + accessibility baseline (WCAG 2.2 AA / Nielsen heuristics)
+ * - visible keyboard focus
+ * - pointer affordances
+ * - minimum target size
+ * - reduced motion support
+ * - collapsible flow sections read as controls, not headings
+ * ---------------------------------------------------------------------- */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+button,
+[role='button'],
+summary,
+a {
+  cursor: pointer;
+}
+
+button:disabled,
+[aria-disabled='true'] {
+  cursor: not-allowed;
+}
+
+button,
+summary,
+a,
+input,
+select,
+textarea {
+  min-height: 24px;
+}
+
+:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 2px;
+}
+
+.dark :focus-visible {
+  outline-color: #4ade80;
+}
+
+details > summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+details > summary::-webkit-details-marker {
+  display: none;
+}
+
+details > summary::after {
+  content: '+';
+  flex: none;
+  font-size: 1rem;
+  line-height: 1;
+  color: #71717a;
+}
+
+details[open] > summary::after {
+  content: '−';
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
