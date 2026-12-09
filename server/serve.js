@@ -95,6 +95,80 @@ app.use('/api', express.raw({ type: '*/*', limit: BODY_LIMIT }), async (req, res
   }
 });
 
+// A2A-style agent card: lets other harnesses discover this mesh and its
+// capabilities before delegating work. Served by the public web origin.
+app.get('/.well-known/agent-card.json', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    protocolVersion: '1.0',
+    name: 'secops-mesh',
+    description:
+      'Shared blackboard for cooperating agents: facts, task leases, run ledger, and evidence-backed findings.',
+    url: '/api',
+    preferredTransport: 'JSONRPC',
+    defaultInputModes: ['application/json'],
+    defaultOutputModes: ['application/json'],
+    capabilities: {
+      streaming: false,
+      pushNotifications: false,
+      stateTransitionHistory: true,
+    },
+    skills: [
+      {
+        id: 'fact.query',
+        name: 'Query shared facts',
+        description: 'Search the shared knowledge graph before doing work.',
+        tags: ['blackboard', 'facts', 'knowledge'],
+      },
+      {
+        id: 'fact.post',
+        name: 'Publish a fact',
+        description: 'Publish an evidence-backed fact, negative test, or hypothesis.',
+        tags: ['blackboard', 'facts', 'evidence'],
+      },
+      {
+        id: 'task.lease',
+        name: 'Claim and lease tasks',
+        description:
+          'Create, claim, heartbeat, checkpoint, complete, and release tasks without editing another agent workspace.',
+        tags: ['tasks', 'leases', 'nonstop'],
+      },
+      {
+        id: 'run.ledger',
+        name: 'Stream run steps',
+        description:
+          'Append plan, tool, MCP, verification, and checkpoint steps as append-only JSON.',
+        tags: ['observability', 'trace', 'json'],
+      },
+      {
+        id: 'report.file',
+        name: 'File findings',
+        description: 'File reproducible vulnerability reports for review.',
+        tags: ['reports', 'findings'],
+      },
+    ],
+    mcp: { transport: 'stdio', command: 'node server/mcp.js' },
+    authentication: { schemes: ['bearer'] },
+  });
+});
+
+app.get('/.well-known/mesh.json', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    name: 'secops-mesh',
+    mcp: { transport: 'stdio', command: 'node server/mcp.js' },
+    api: {
+      state: '/api/state',
+      command: '/api/command',
+      runEvents: '/api/run/event',
+      heartbeat: '/api/run/heartbeat',
+      taskBoard: '/api/tasks',
+      impact: '/api/admin/impact',
+    },
+    runEventSchema: 'mesh.run_event/v1',
+  });
+});
+
 app.use(
   express.static(dist, {
     index: false,

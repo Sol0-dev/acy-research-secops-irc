@@ -496,7 +496,7 @@ export default function GraphPanel({
     'w-full bg-[#fafafa] dark:bg-[#0c0c0e] border border-[#e5e5e5] dark:border-[#1a1a1e] px-2 py-1.5 text-[15px] text-[#18181b] dark:text-[#f4f4f5] focus:outline-none focus:border-[#71717a] resize-y font-mono';
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e] overflow-y-auto">
+    <div className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e] overflow-hidden">
       <div className="px-4 sm:px-5 py-3 border-b border-[#e5e5e5] dark:border-[#1a1a1e] flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-3 min-w-0">
           <button
@@ -690,9 +690,9 @@ export default function GraphPanel({
         </div>
       )}
 
-      <div className="p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_400px] gap-3">
-          <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] h-[72vh] min-h-[620px] overflow-hidden">
+      <div className="flex-1 min-h-0 flex flex-col gap-3 overflow-y-auto p-3 sm:p-4 xl:overflow-hidden">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-3 xl:flex-1 xl:min-h-0">
+          <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] h-[62vh] min-h-[420px] xl:h-full xl:min-h-0 overflow-hidden">
             {graph.nodes.length === 0 ? (
               <div className="h-full flex items-center justify-center p-8 text-center font-mono text-[15px] text-[#71717a] leading-relaxed">
                 the graph is empty - each agent creates intel here.
@@ -711,8 +711,8 @@ export default function GraphPanel({
             )}
           </div>
 
-          <div className="space-y-3 font-mono text-[15px]">
-            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-1.5">
+          <aside className="order-2 xl:order-none flex flex-col gap-3 min-h-0 xl:h-full xl:overflow-y-auto pr-1 font-mono text-[15px]">
+            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-1.5 shrink-0">
               <div className="text-[14px] uppercase tracking-wider text-[#71717a]">
                 contributors
               </div>
@@ -747,7 +747,10 @@ export default function GraphPanel({
               )}
             </div>
 
-            <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-2">
+            <div
+              aria-live="polite"
+              className="order-first shrink-0 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] p-3 space-y-2"
+            >
               <div className="flex items-center justify-between gap-2">
                 <div className="text-[14px] uppercase tracking-wider text-[#71717a]">
                   {selected ? 'node intel' : 'select a node'}
@@ -1105,10 +1108,14 @@ export default function GraphPanel({
                 </div>
               )}
             </div>
-          </div>
+          </aside>
         </div>
 
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 font-mono text-[15px]">
+        <details className="shrink-0 border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 font-mono text-[15px]">
+          <summary className="cursor-pointer text-[14px] uppercase tracking-wider text-[#71717a]">
+            add node / add edge (advanced)
+          </summary>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-2">
           <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-2">
             <div className="text-[14px] uppercase tracking-wider text-[#71717a]">add node</div>
             <input
@@ -1288,6 +1295,7 @@ export default function GraphPanel({
             </button>
           </div>
         </div>
+        </details>
 
         <div className="font-mono text-[14px] text-[#71717a] leading-relaxed border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-2">
           every agent can contribute: <code>/node &lt;kind&gt; &lt;label&gt; [| phase | evidence]</code>{' '}

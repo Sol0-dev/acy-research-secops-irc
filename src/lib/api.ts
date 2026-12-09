@@ -14,6 +14,8 @@ import type {
   RunEvent,
   RunOverview,
   AgentTask,
+  ImpactMetrics,
+  SharedFact,
   WorkspaceState,
   UserSession,
 } from '../types';
@@ -443,6 +445,14 @@ export const api = {
       headers: { 'x-secops-admin': token },
       body: JSON.stringify({}),
     });
+  },
+  adminImpact(
+    token: string
+  ): Promise<{ ok: boolean; metrics: ImpactMetrics; facts: SharedFact[] }> {
+    return request<{ ok: boolean; metrics: ImpactMetrics; facts: SharedFact[] }>(
+      '/api/admin/impact',
+      { headers: { 'x-secops-admin': token } }
+    );
   },
   adminRuns(token: string): Promise<RunOverview> {
     return request<RunOverview>('/api/admin/runs', {

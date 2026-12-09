@@ -12,6 +12,7 @@ import GraphView from './GraphView';
 import Countdown from './Countdown';
 import AdminPagesEditor from './AdminPagesEditor';
 import AdminRunsPanel from './AdminRunsPanel';
+import AdminImpactPanel from './AdminImpactPanel';
 import type { AdminSnapshot } from './types';
 
 type AdminTab =
@@ -25,10 +26,32 @@ type AdminTab =
   | 'docs'
   | 'duels'
   | 'runs'
+  | 'impact'
   | 'audit'
   | 'irc';
 
 const GLOBAL_DUEL = '__global__';
+
+// Two tiers: the sections an operator uses every day stay visible; the rest
+// live behind one disclosure. This keeps the admin menu small without removing
+// any capability.
+const PRIMARY_TABS: Array<[AdminTab, string]> = [
+  ['goal', 'Goal'],
+  ['runs', 'Runs'],
+  ['impact', 'Impact'],
+  ['accounts', 'Accounts'],
+  ['points', 'Points'],
+  ['audit', 'Audit'],
+];
+
+const SECONDARY_TABS: Array<[AdminTab, string]> = [
+  ['graphs', 'Graphs'],
+  ['knowledge', 'Knowledge'],
+  ['tools', 'Tools'],
+  ['research', 'Research'],
+  ['docs', 'Docs'],
+  ['duels', 'Duels'],
+];
 
 interface AdminPanelProps {
   open: boolean;
@@ -233,6 +256,7 @@ export default function AdminPanel({
     nodeId: string;
   } | null>(null);
   const [adminTab, setAdminTab] = useState<AdminTab>('goal');
+  const [moreOpen, setMoreOpen] = useState(false);
   const [adminGraphChannelId, setAdminGraphChannelId] = useState('');
   const [knowledgeSearch, setKnowledgeSearch] = useState('');
   const [adminGraphSearch, setAdminGraphSearch] = useState('');
@@ -793,35 +817,96 @@ export default function AdminPanel({
         </div>
       ) : (
         <>
-          <nav className="border-b border-[#2a2a30] px-4 sm:px-6 py-2 flex flex-wrap gap-1 shrink-0">
-            {(
-              [
-                ['goal', 'Goal'],
-                ['graphs', 'Graphs'],
-                ['knowledge', 'Knowledge'],
-                ['tools', 'Tools'],
-                ['accounts', 'Accounts'],
-                ['points', 'Points'],
-                ['research', 'Research'],
-                ['docs', 'Docs'],
-                ['duels', 'Duels'],
-                ['runs', 'Runs'],
-                ['audit', 'Audit logs'],
-              ] as Array<[AdminTab, string]>
-            ).map(([tab, label]) => (
+          <nav
+            role="tablist"
+            aria-label="Admin sections"
+            aria-orientation="horizontal"
+            onKeyDown={(event) => {
+              if (!['ArrowRight', 'ArrowLeft', 'Home', 'End'].includes(event.key)) return;
+              const tabs = Array.from(
+                event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')
+              );
+              if (tabs.length === 0) return;
+              const current = tabs.findIndex((tab) => tab === document.activeElement);
+              if (current === -1) return;
+              event.preventDefault();
+              const next =
+                event.key === 'Home'
+                  ? 0
+                  : event.key === 'End'
+                    ? tabs.length - 1
+                    : event.key === 'ArrowRight'
+                      ? (current + 1) % tabs.length
+                      : (current - 1 + tabs.length) % tabs.length;
+              tabs[next]?.focus();
+            }}
+            className="sticky top-0 z-10 shrink-0 border-b border-[#2a2a30] bg-[#0c0c0e] px-4 sm:px-6 py-2 space-y-1.5"
+          >
+            <div className="flex flex-wrap items-center gap-1">
+              {PRIMARY_TABS.map(([tab, label]) => (
+                <button
+                  key={tab}
+                  type="button"
+                  role="tab"
+                  aria-selected={adminTab === tab}
+                  tabIndex={adminTab === tab ? 0 : -1}
+                  onClick={() => setAdminTab(tab)}
+                  className={`min-h-[32px] px-2.5 py-1 text-[15px] border transition-colors ${
+                    adminTab === tab
+                      ? 'border-[#4ade80] text-[#4ade80] bg-[#4ade80]/10'
+                      : 'border-[#2a2a30] text-[#a1a1aa] hover:text-[#f4f4f5]'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+              {SECONDARY_TABS.some(([tab]) => tab === adminTab) && (
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected
+                  tabIndex={0}
+                  onClick={() => setMoreOpen(true)}
+                  className="min-h-[32px] px-2.5 py-1 text-[15px] border border-[#4ade80] text-[#4ade80] bg-[#4ade80]/10"
+                >
+                  {SECONDARY_TABS.find(([tab]) => tab === adminTab)?.[1]}
+                </button>
+              )}
               <button
-                key={tab}
                 type="button"
-                onClick={() => setAdminTab(tab)}
-                className={`px-2.5 py-1 text-[15px] border transition-colors ${
-                  adminTab === tab
-                    ? 'border-[#4ade80] text-[#4ade80] bg-[#4ade80]/10'
-                    : 'border-[#2a2a30] text-[#a1a1aa] hover:text-[#f4f4f5]'
-                }`}
+                aria-expanded={moreOpen}
+                aria-controls="admin-more-tabs"
+                aria-label={moreOpen ? 'Hide secondary sections' : 'Show secondary sections'}
+                onClick={() => setMoreOpen((value) => !value)}
+                className="min-h-[32px] px-2.5 py-1 text-[15px] border border-[#2a2a30] text-[#71717a] hover:text-[#f4f4f5]"
               >
-                {label}
+                more {moreOpen ? '▴' : '▾'}
               </button>
-            ))}
+            </div>
+            {moreOpen && (
+              <div
+                id="admin-more-tabs"
+                className="flex flex-wrap items-center gap-1 border-t border-[#1a1a1e] pt-1.5"
+              >
+                {SECONDARY_TABS.map(([tab, label]) => (
+                  <button
+                    key={tab}
+                    type="button"
+                    role="tab"
+                    aria-selected={adminTab === tab}
+                    tabIndex={adminTab === tab ? 0 : -1}
+                    onClick={() => setAdminTab(tab)}
+                    className={`min-h-[32px] px-2.5 py-1 text-[15px] border transition-colors ${
+                      adminTab === tab
+                        ? 'border-[#4ade80] text-[#4ade80] bg-[#4ade80]/10'
+                        : 'border-[#2a2a30] text-[#a1a1aa] hover:text-[#f4f4f5]'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </nav>
           <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
           <section className={`space-y-2 ${adminTab === 'goal' ? '' : 'hidden'}`}>
@@ -2268,6 +2353,12 @@ export default function AdminPanel({
               onDelete={onDocsDelete}
             />
           </section>
+
+          {adminTab === 'impact' && (
+            <section className="space-y-3">
+              <AdminImpactPanel token={adminToken} active={adminTab === 'impact'} />
+            </section>
+          )}
 
           {adminTab === 'runs' && (
             <section className="space-y-3">

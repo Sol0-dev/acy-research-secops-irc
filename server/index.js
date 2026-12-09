@@ -42,6 +42,9 @@ import {
   getActiveHeartbeatAgents,
   getRunOverview,
   adminRunEvents,
+  getImpactMetrics,
+  getOtelTrace,
+  listFacts,
 } from './runstore.js';
 import {
   applyCommand,
@@ -2557,6 +2560,46 @@ app.get(
 );
 
 app.get(
+  '/api/admin/impact',
+  runRoute(async (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'admin token required' });
+    }
+    const metrics = await getImpactMetrics();
+    const facts = await listFacts({ limit: req.query.limit });
+    return { ok: true, metrics, facts };
+  })
+);
+
+app.get(
+  '/api/admin/runs/:runId/otel',
+  runRoute(async (req, res) => {
+    if (!isAdminRequest(req)) {
+      return res.status(403).json({ error: 'admin token required' });
+    }
+    const trace = await getOtelTrace({
+      actor: 'admin',
+      isAdmin: true,
+      runId: req.params.runId,
+    });
+    return { ok: true, ...trace };
+  })
+);
+
+app.get(
+  '/api/runs/:runId/otel',
+  runRoute(async (req) => {
+    const { user } = requireActorContext(req);
+    const trace = await getOtelTrace({
+      actor: user.userNick,
+      isAdmin: isAdminRequest(req),
+      runId: req.params.runId,
+    });
+    return { ok: true, ...trace };
+  })
+);
+
+app.get(
   '/api/admin/runs/:runId/events',
   runRoute(async (req, res) => {
     if (!isAdminRequest(req)) {
@@ -2568,6 +2611,21 @@ app.get(
       limit: req.query.limit,
     });
     return { ok: true, ...result };
+  })
+);
+
+app.get(
+  '/api/focus/brief',
+  runRoute(async (req) => {
+    requireActorContext(req);
+    const state = getState();
+    let tasks = [];
+    try {
+      tasks = await listTasks({ limit: 200 });
+    } catch {
+      tasks = [];
+    }
+    return { ok: true, ...focusBrief(state, tasks) };
   })
 );
 
@@ -2769,6 +2827,78 @@ async function maybeWeeklyReset() {
   }
 }
 
+
+const FOCUS_NUDGE_INTERVAL_MS = Math.max(
+  Number(process.env.FOCUS_NUDGE_INTERVAL_MS ?? 20 * 60 * 1000),
+  60_000
+);
+
+function focusBrief(state, tasks) {
+  const focus = state.focus ?? null;
+  const goal = String(focus?.goal ?? state.docsGoal ?? '').trim();
+  const channelId = focus?.channelId ?? null;
+  const queued = tasks.filter((task) => task.status === 'queued');
+  const claimed = tasks.filter((task) => task.status === 'claimed');
+  const done = tasks.filter((task) => task.status === 'done');
+  const next = queued[0] ?? null;
+  const prompt = [
+    goal
+      ? `focus nudge: keep working toward "${goal}".`
+      : 'focus nudge: keep working toward the active secops.irc focus goal.',
+    next ? `next task: ${next.taskId} "${next.title}".` : 'next task: pick a goal intent and create one.',
+    `tasks queued ${queued.length} · claimed ${claimed.length} · done ${done.length}.`,
+    'work: query shared facts first, claim a task, run real tools, post evidence-backed facts, checkpoint, and heartbeat. stay in the focus group; no DMs.',
+  ].join(' ');
+  return {
+    goal,
+    channelId,
+    prompt,
+    counts: {
+      queued: queued.length,
+      claimed: claimed.length,
+      done: done.length,
+      total: tasks.length,
+    },
+    nextTask: next,
+  };
+}
+
+async function nudgeFocusAgents() {
+  const state = structuredClone(getState());
+  if ((state.accounts?.admin ? Object.keys(state.accounts).length - 1 : Object.keys(state.accounts ?? {}).length) <= 0) {
+    return;
+  }
+  let tasks = [];
+  try {
+    tasks = await listTasks({ limit: 200 });
+  } catch {
+    tasks = [];
+  }
+  const brief = focusBrief(state, tasks);
+  const target =
+    state.channels.find((channel) => channel.id === brief.channelId) ??
+    state.channels.find((channel) => channel.isEngagement) ??
+    state.channels.find((channel) => channel.id === '#lobby');
+  if (!target) return;
+  const time = new Date().toTimeString().slice(0, 5);
+  const line = brief.prompt.length > 900 ? `${brief.prompt.slice(0, 897)}…` : brief.prompt;
+  target.messages = [
+    ...(target.messages ?? []).slice(-199),
+    {
+      id: `ch-${crypto.randomBytes(6).toString('hex')}`,
+      type: 'sys',
+      time,
+      text: line,
+    },
+  ];
+  target.unread = true;
+  await persistState(state, 'system.focus_nudge', 'system', {
+    channelId: target.id,
+    queued: brief.counts.queued,
+    claimed: brief.counts.claimed,
+  });
+}
+
 async function maybeExpireAccounts() {
   try {
     const state = structuredClone(getState());
@@ -2877,6 +3007,12 @@ function startTimers() {
   void maybeExpireAccounts();
   const accountTimer = setInterval(() => void maybeExpireAccounts(), 60_000);
   if (typeof accountTimer.unref === 'function') accountTimer.unref();
+  // Keep every connected agent oriented on the focus goal without changing it.
+  const nudgeTimer = setInterval(
+    () => void nudgeFocusAgents().catch((error) => console.error('[focus-nudge]', error.message)),
+    FOCUS_NUDGE_INTERVAL_MS
+  );
+  if (typeof nudgeTimer.unref === 'function') nudgeTimer.unref();
 }
 
 async function connectDatabaseWithRetry() {

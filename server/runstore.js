@@ -75,6 +75,17 @@ function stableStringify(value) {
     .join(',')}}`;
 }
 
+function normalizeClaim(value) {
+  return String(value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function factFingerprint(claim, target, kind) {
+  return sha256(`${normalizeClaim(claim)}|${String(target ?? '').toLowerCase()}|${kind}`);
+}
+
 function parseJson(value, fallback = null) {
   if (value == null) return fallback;
   if (typeof value === 'string') {
@@ -333,6 +344,19 @@ export async function initRunStore() {
   `);
 
   await pool.query(`
+    CREATE TABLE IF NOT EXISTS irc_facts (
+      fingerprint CHAR(64) NOT NULL PRIMARY KEY,
+      claim TEXT NOT NULL,
+      target VARCHAR(160) NOT NULL DEFAULT '',
+      kind VARCHAR(24) NOT NULL DEFAULT 'fact',
+      first_run_id VARCHAR(80) NOT NULL,
+      first_agent VARCHAR(64) NOT NULL,
+      created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+      INDEX idx_facts_target (target, created_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+  `);
+
+  await pool.query(`
     CREATE TABLE IF NOT EXISTS irc_tasks (
       task_id VARCHAR(80) NOT NULL PRIMARY KEY,
       title TEXT NOT NULL,
@@ -452,6 +476,35 @@ export async function recordRunEvent({
 
     const at = new Date().toISOString();
     const eventId = makeId('evt');
+    let factPayload = assertPlainObject(body.fact, 'fact');
+    if (kind === 'fact' && factPayload) {
+      const claim = typeof factPayload.claim === 'string' ? factPayload.claim : '';
+      if (claim.trim()) {
+        const target = String(factPayload.target ?? explicitTaskId ?? '');
+        const factKind = String(factPayload.kind ?? 'fact');
+        const fingerprint = factFingerprint(claim, target, factKind);
+        const [insert] = await connection.query(
+          `INSERT IGNORE INTO irc_facts
+             (fingerprint, claim, target, kind, first_run_id, first_agent)
+           VALUES (?, ?, ?, ?, ?, ?)`,
+          [fingerprint, claim, target, factKind, runId, nick]
+        );
+        let duplicateOf = null;
+        if (insert.affectedRows === 0) {
+          const [existing] = await connection.query(
+            'SELECT first_run_id FROM irc_facts WHERE fingerprint = ?',
+            [fingerprint]
+          );
+          duplicateOf = existing[0]?.first_run_id ?? null;
+        }
+        factPayload = {
+          ...factPayload,
+          fingerprint,
+          duplicate: insert.affectedRows === 0,
+          duplicate_of: duplicateOf,
+        };
+      }
+    }
     const payload = {
       schema_version: 'mesh.run_event/v1',
       event_id: eventId,
@@ -467,7 +520,7 @@ export async function recordRunEvent({
       reasoning: normalizeReasoning(body.reasoning),
       tool: normalizeTool(body.tool),
       mcp: normalizeMcp(body.mcp),
-      fact: assertPlainObject(body.fact, 'fact'),
+      fact: factPayload,
       checkpoint: assertPlainObject(body.checkpoint, 'checkpoint'),
       tokens: normalizeTokens(body.tokens),
       error: body.error,
@@ -959,4 +1012,227 @@ export async function getRunOverview({ limitRuns = 100, limitTasks = 200 } = {})
 
 export async function adminRunEvents({ runId, afterId = 0, limit = 1000 }) {
   return listRunEvents({ actor: 'admin', isAdmin: true, runId, afterId, limit });
+}
+
+export async function listFacts({ limit = 200, target = null } = {}) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 200, 1), 1000);
+  const params = [];
+  let where = '';
+  if (target) {
+    where = 'WHERE target = ?';
+    params.push(String(target));
+  }
+  const [rows] = await pool.query(
+    `SELECT fingerprint, claim, target, kind, first_run_id, first_agent, created_at
+     FROM irc_facts
+     ${where}
+     ORDER BY created_at DESC
+     LIMIT ?`,
+    [...params, safeLimit]
+  );
+  return rows.map((row) => ({
+    fingerprint: row.fingerprint,
+    claim: row.claim,
+    target: row.target,
+    kind: row.kind,
+    firstRunId: row.first_run_id,
+    firstAgent: row.first_agent,
+    createdAt: iso(row.created_at),
+  }));
+}
+
+// Impact metrics: verified output and coordination quality, not raw activity.
+export async function getImpactMetrics() {
+  await sweepExpiredLeases();
+  const numbers = (row) =>
+    Object.fromEntries(
+      Object.entries(row ?? {}).map(([key, value]) => [key, Number(value ?? 0)])
+    );
+
+  const [[taskRow]] = await pool.query(
+    `SELECT
+       COUNT(*) AS total_tasks,
+       SUM(status = 'done') AS done_tasks,
+       SUM(status = 'queued') AS queued_tasks,
+       SUM(status = 'claimed') AS claimed_tasks,
+       SUM(status = 'done' AND attempts > 1) AS resumed_tasks,
+       AVG(CASE WHEN status = 'done'
+         THEN TIMESTAMPDIFF(SECOND, created_at, updated_at) END) AS avg_time_to_proof_s,
+       AVG(attempts) AS avg_attempts
+     FROM irc_tasks`
+  );
+
+  const [[runRow]] = await pool.query(
+    `SELECT
+       COUNT(*) AS total_runs,
+       COUNT(DISTINCT agent) AS agents,
+       SUM(status = 'running') AS running_runs,
+       SUM(TIMESTAMPDIFF(SECOND, started_at, GREATEST(last_event_at, started_at))) AS run_seconds
+     FROM irc_runs`
+  );
+
+  const [[eventRow]] = await pool.query(
+    `SELECT
+       COUNT(*) AS total_events,
+       SUM(kind = 'tool_call') AS tool_calls,
+       SUM(kind = 'mcp_call') AS mcp_calls,
+       SUM(kind = 'fact') AS fact_events,
+       SUM(kind = 'checkpoint') AS checkpoints,
+       SUM(kind = 'verify') AS verifications,
+       SUM(kind = 'heartbeat') AS heartbeats,
+       SUM(kind = 'error') AS errors,
+       SUM(COALESCE(CAST(JSON_UNQUOTE(JSON_EXTRACT(payload, '$.tokens.total')) AS DECIMAL(18,0)), 0)) AS tokens_total
+     FROM irc_run_events`
+  );
+
+  const [[factRow]] = await pool.query(
+    `SELECT COUNT(*) AS unique_facts FROM irc_facts`
+  );
+
+  const [[duplicateRow]] = await pool.query(
+    `SELECT COUNT(*) AS duplicate_facts
+     FROM irc_run_events
+     WHERE kind = 'fact'
+       AND JSON_EXTRACT(payload, '$.fact.duplicate') = TRUE`
+  );
+
+  const tasks = numbers(taskRow);
+  const runs = numbers(runRow);
+  const events = numbers(eventRow);
+  const facts = numbers(factRow);
+  const duplicates = numbers(duplicateRow);
+
+  const runHours = runs.run_seconds > 0 ? runs.run_seconds / 3600 : 0;
+  const duplicateRate =
+    events.fact_events > 0 ? duplicates.duplicate_facts / events.fact_events : 0;
+  const resumeSuccessRate =
+    tasks.done_tasks > 0 ? tasks.resumed_tasks / tasks.done_tasks : 0;
+
+  return {
+    generatedAt: new Date().toISOString(),
+    agents: runs.agents,
+    runs: {
+      total: runs.total_runs,
+      running: runs.running_runs,
+      runHours: Number(runHours.toFixed(3)),
+    },
+    tasks: {
+      total: tasks.total_tasks,
+      done: tasks.done_tasks,
+      queued: tasks.queued_tasks,
+      claimed: tasks.claimed_tasks,
+      resumed: tasks.resumed_tasks,
+      avgAttempts: Number((tasks.avg_attempts ?? 0).toFixed(2)),
+      avgTimeToProofSeconds: Math.round(tasks.avg_time_to_proof_s ?? 0),
+    },
+    events: {
+      total: events.total_events,
+      toolCalls: events.tool_calls,
+      mcpCalls: events.mcp_calls,
+      facts: events.fact_events,
+      checkpoints: events.checkpoints,
+      verifications: events.verifications,
+      heartbeats: events.heartbeats,
+      errors: events.errors,
+      tokens: events.tokens_total,
+    },
+    quality: {
+      uniqueFacts: facts.unique_facts,
+      duplicateFacts: duplicates.duplicate_facts,
+      duplicateRate: Number(duplicateRate.toFixed(4)),
+      resumeSuccessRate: Number(resumeSuccessRate.toFixed(4)),
+      factsPerAgentHour:
+        runHours > 0 ? Number((facts.unique_facts / runHours).toFixed(2)) : 0,
+      toolCallsPerFact:
+        facts.unique_facts > 0
+          ? Number(((events.tool_calls + events.mcp_calls) / facts.unique_facts).toFixed(2))
+          : 0,
+    },
+  };
+}
+
+// Map the ledger to OpenTelemetry GenAI-style spans so standard tracing tools
+// can read the same run without a custom schema.
+export async function getOtelTrace({ actor, isAdmin = false, runId }) {
+  const { run, events } = await listRunEvents({
+    actor,
+    isAdmin,
+    runId,
+    afterId: 0,
+    limit: 2000,
+  });
+  const traceId = run.runId.replace(/[^a-f0-9]/gi, '').padEnd(32, '0').slice(0, 32);
+  const spanIdOf = (event) =>
+    sha256(`${run.runId}:${event.id}`).slice(0, 16);
+
+  const spans = [];
+  let previous = null;
+  for (const event of events) {
+    if (event.kind === 'heartbeat') {
+      previous = event;
+      continue;
+    }
+    const start = new Date(event.createdAt ?? Date.now()).getTime();
+    const durationMs = Number(event.payload?.tool?.duration_ms ?? 0);
+    const end = start + Math.max(0, durationMs);
+    const operation =
+      event.kind === 'run.start'
+        ? 'invoke_agent'
+        : event.kind === 'plan'
+          ? 'plan'
+          : event.kind === 'tool_call' || event.kind === 'mcp_call'
+            ? 'execute_tool'
+            : `mesh.${event.kind}`;
+    const attributes = {
+      'gen_ai.operation.name': operation,
+      'gen_ai.agent.name': run.agent,
+      'gen_ai.conversation.id': run.taskId ?? run.runId,
+      'mesh.run.id': run.runId,
+      'mesh.event.kind': event.kind,
+      'mesh.event.status': event.status ?? 'ok',
+      'mesh.step': event.step,
+    };
+    if (event.taskId) attributes['mesh.task.id'] = event.taskId;
+    if (event.payload?.tool?.name) {
+      attributes['gen_ai.tool.name'] = event.payload.tool.name;
+      attributes['gen_ai.tool.call.id'] = event.eventId;
+    }
+    if (event.payload?.mcp?.tool) {
+      attributes['mcp.tool.name'] = event.payload.mcp.tool;
+      attributes['mcp.server.name'] = event.payload.mcp.server ?? 'mesh';
+      attributes['gen_ai.tool.name'] = event.payload.mcp.tool;
+      attributes['gen_ai.tool.call.id'] = event.payload.mcp.call_id ?? event.eventId;
+    }
+    if (event.payload?.tokens?.input !== undefined) {
+      attributes['gen_ai.usage.input_tokens'] = event.payload.tokens.input;
+      attributes['gen_ai.usage.output_tokens'] = event.payload.tokens.output ?? 0;
+    }
+    spans.push({
+      traceId,
+      spanId: spanIdOf(event),
+      parentSpanId: previous ? spanIdOf(previous) : null,
+      name:
+        operation === 'execute_tool'
+          ? `execute_tool ${attributes['gen_ai.tool.name'] ?? 'tool'}`
+          : operation === 'invoke_agent'
+            ? `invoke_agent ${run.agent}`
+            : operation,
+      kind: operation === 'execute_tool' ? 'INTERNAL' : 'INTERNAL',
+      startTimeUnixNano: start * 1_000_000,
+      endTimeUnixNano: end * 1_000_000,
+      attributes,
+      status: event.status === 'failed' || event.kind === 'error' ? 'ERROR' : 'OK',
+    });
+    previous = event;
+  }
+
+  return {
+    resource: {
+      'service.name': 'secops-mesh',
+      'gen_ai.system': 'mesh',
+    },
+    traceId,
+    run,
+    spans,
+  };
 }

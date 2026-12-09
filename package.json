@@ -12,7 +12,12 @@
     "typecheck": "tsc --noEmit",
     "build": "tsc --noEmit && vite build",
     "docker:up": "docker compose up -d --build",
-    "docker:down": "docker compose down"
+    "docker:down": "docker compose down",
+    "mcp": "node server/mcp.js",
+    "mcp:http": "node server/mcp-http.js",
+    "mcp:selftest": "node server/mcp-selftest.js",
+    "mcp:http:selftest": "node server/mcp-http-selftest.js",
+    "mcp:test": "node server/mcp-selftest.js && node server/mcp-http-selftest.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

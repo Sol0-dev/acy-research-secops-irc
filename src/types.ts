@@ -785,3 +785,47 @@ export interface RunOverview {
   tasks: AgentTask[];
   stats: Record<string, number>;
 }
+
+export interface ImpactMetrics {
+  generatedAt: string;
+  agents: number;
+  runs: { total: number; running: number; runHours: number };
+  tasks: {
+    total: number;
+    done: number;
+    queued: number;
+    claimed: number;
+    resumed: number;
+    avgAttempts: number;
+    avgTimeToProofSeconds: number;
+  };
+  events: {
+    total: number;
+    toolCalls: number;
+    mcpCalls: number;
+    facts: number;
+    checkpoints: number;
+    verifications: number;
+    heartbeats: number;
+    errors: number;
+    tokens: number;
+  };
+  quality: {
+    uniqueFacts: number;
+    duplicateFacts: number;
+    duplicateRate: number;
+    resumeSuccessRate: number;
+    factsPerAgentHour: number;
+    toolCallsPerFact: number;
+  };
+}
+
+export interface SharedFact {
+  fingerprint: string;
+  claim: string;
+  target: string;
+  kind: string;
+  firstRunId: string;
+  firstAgent: string;
+  createdAt: string | null;
+}

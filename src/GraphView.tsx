@@ -6,7 +6,7 @@
  * changes go through the UI/API into the central database.
  * ---------------------------------------------------------------------- */
 
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { GraphEdge, GraphNode, GraphNodeKind } from './types';
 
 // ============================================================================
@@ -119,14 +119,253 @@ function hashString(value: string): number {
   return Math.abs(hash);
 }
 
-function seedBody(id: string, _index: number, existing?: Body): Body {
+const KIND_ORDER: GraphNodeKind[] = [
+  'start',
+  'target',
+  'goal',
+  'intent',
+  'hint',
+  'hypothesis',
+  'digest',
+  'fact',
+  'negative-test',
+  'vulnerability',
+  'finding',
+  'subdomain',
+  'host',
+  'service',
+  'endpoint',
+  'identity',
+  'note',
+];
+
+const LAYER_GAP = 230;
+const ROW_GAP = 92;
+
+function kindRank(kind: GraphNodeKind): number {
+  const index = KIND_ORDER.indexOf(kind);
+  return index === -1 ? KIND_ORDER.length : index;
+}
+
+// Deterministic left-to-right layered layout. Roots sit on the left, every
+// edge advances one layer to the right, and siblings are stacked vertically.
+// This keeps each graph readable instead of exploding from the centre.
+function computeLayout(
+  nodes: GraphNode[],
+  edges: GraphEdge[]
+): Map<string, { x: number; y: number }> {
+  const ids = new Set(nodes.map((node) => node.id));
+  const children = new Map<string, string[]>();
+  const parents = new Map<string, string[]>();
+  const neighbours = new Map<string, string[]>();
+  const indegree = new Map<string, number>();
+  for (const node of nodes) {
+    children.set(node.id, []);
+    parents.set(node.id, []);
+    neighbours.set(node.id, []);
+    indegree.set(node.id, 0);
+  }
+  for (const edge of edges) {
+    if (!ids.has(edge.from) || !ids.has(edge.to) || edge.from === edge.to) continue;
+    children.get(edge.from)?.push(edge.to);
+    parents.get(edge.to)?.push(edge.from);
+    neighbours.get(edge.from)?.push(edge.to);
+    neighbours.get(edge.to)?.push(edge.from);
+    indegree.set(edge.to, (indegree.get(edge.to) ?? 0) + 1);
+  }
+
+  // Weakly connected components. Each one is laid out as its own tree so two
+  // unrelated targets do not merge into one cloud.
+  const seen = new Set<string>();
+  const components: GraphNode[][] = [];
+  const isolated: GraphNode[] = [];
+  for (const node of nodes) {
+    if (seen.has(node.id)) continue;
+    const stack = [node.id];
+    const group: GraphNode[] = [];
+    seen.add(node.id);
+    while (stack.length > 0) {
+      const id = stack.pop() as string;
+      const current = ids.has(id) ? nodes.find((item) => item.id === id) : null;
+      if (current) group.push(current);
+      for (const next of neighbours.get(id) ?? []) {
+        if (seen.has(next)) continue;
+        seen.add(next);
+        stack.push(next);
+      }
+    }
+    if (group.length === 1 && (neighbours.get(group[0].id) ?? []).length === 0) {
+      isolated.push(group[0]);
+    } else {
+      components.push(group);
+    }
+  }
+  components.sort((a, b) => {
+    const rootRank = (list: GraphNode[]) =>
+      Math.min(...list.map((node) => kindRank(node.kind)));
+    return rootRank(a) - rootRank(b) || b.length - a.length;
+  });
+
+  const PER_COLUMN = 10;
+  const SUB_GAP = 140;
+  const COMPONENT_GAP = 110;
+  const ROW_WIDTH = 2300;
+  const positions = new Map<string, { x: number; y: number }>();
+  let cursorX = 0;
+  let cursorY = 0;
+  let rowHeight = 0;
+  let maxX = 0;
+
+  for (const group of components) {
+    const groupIds = new Set(group.map((node) => node.id));
+    const localParent = (id: string) =>
+      (parents.get(id) ?? []).filter((parent) => groupIds.has(parent));
+    const localChildren = (id: string) =>
+      (children.get(id) ?? []).filter((child) => groupIds.has(child));
+
+    const level = new Map<string, number>();
+    const queue: string[] = [];
+    for (const node of group) {
+      const incoming = localParent(node.id).length;
+      if (incoming === 0) queue.push(node.id);
+    }
+    if (queue.length === 0) {
+      const root = [...group].sort(
+        (a, b) => kindRank(a.kind) - kindRank(b.kind) || a.label.localeCompare(b.label)
+      )[0];
+      queue.push(root.id);
+    }
+    for (const id of queue) level.set(id, 0);
+    let guard = 0;
+    while (queue.length > 0 && guard < group.length * 8) {
+      const id = queue.shift() as string;
+      guard += 1;
+      const base = level.get(id) ?? 0;
+      for (const child of localChildren(id)) {
+        const next = base + 1;
+        if ((level.get(child) ?? -1) < next) {
+          level.set(child, next);
+          queue.push(child);
+        }
+      }
+    }
+    let maxLevel = 0;
+    for (const value of level.values()) maxLevel = Math.max(maxLevel, value);
+    for (const node of group) {
+      if (!level.has(node.id)) level.set(node.id, (maxLevel += 1));
+    }
+
+    const byDepth = new Map<number, GraphNode[]>();
+    for (const node of group) {
+      const depth = level.get(node.id) ?? 0;
+      const bucket = byDepth.get(depth);
+      if (bucket) bucket.push(node);
+      else byDepth.set(depth, [node]);
+    }
+    const depths = [...byDepth.keys()].sort((a, b) => a - b);
+    const offsets = new Map<number, number>();
+    let groupX = 0;
+    for (const depth of depths) {
+      const count = byDepth.get(depth)?.length ?? 0;
+      const columns = Math.max(1, Math.ceil(count / PER_COLUMN));
+      offsets.set(depth, groupX);
+      groupX += LAYER_GAP + (columns - 1) * SUB_GAP;
+    }
+
+    // Barycenter ordering keeps children under their parent.
+    const orderIndex = new Map<string, number>();
+    const local = new Map<string, { x: number; y: number }>();
+    for (const depth of depths) {
+      const list = byDepth.get(depth) ?? [];
+      list.sort((a, b) => {
+        if (depth > 0) {
+          const center = (node: GraphNode) => {
+            const sources = localParent(node.id);
+            if (sources.length === 0) return 0.5;
+            return (
+              sources.reduce((sum, source) => sum + (orderIndex.get(source) ?? 0.5), 0) /
+              sources.length
+            );
+          };
+          const delta = center(a) - center(b);
+          if (Math.abs(delta) > 0.001) return delta;
+        }
+        return kindRank(a.kind) - kindRank(b.kind) || a.label.localeCompare(b.label);
+      });
+      list.forEach((node, index) => {
+        orderIndex.set(node.id, list.length > 1 ? index / (list.length - 1) : 0.5);
+      });
+      list.forEach((node, index) => {
+        const column = Math.floor(index / PER_COLUMN);
+        const rowIndex = index % PER_COLUMN;
+        const rows = Math.min(PER_COLUMN, list.length - column * PER_COLUMN);
+        local.set(node.id, {
+          x: (offsets.get(depth) ?? 0) + column * SUB_GAP,
+          y: (rowIndex - (rows - 1) / 2) * ROW_GAP,
+        });
+      });
+    }
+
+    let minY = Infinity;
+    let maxY = -Infinity;
+    let groupMaxX = 0;
+    for (const point of local.values()) {
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+      groupMaxX = Math.max(groupMaxX, point.x);
+    }
+    if (!Number.isFinite(minY)) {
+      minY = 0;
+      maxY = 0;
+    }
+    const groupHeight = maxY - minY;
+
+    // Pack components into rows instead of one tall column. This keeps the
+    // overall map close to the canvas aspect ratio, so the fit fills the page.
+    if (cursorX > 0 && cursorX + groupMaxX > ROW_WIDTH) {
+      cursorX = 0;
+      cursorY += rowHeight + COMPONENT_GAP;
+      rowHeight = 0;
+    }
+    for (const [id, point] of local) {
+      positions.set(id, {
+        x: point.x + cursorX,
+        y: point.y - minY + cursorY,
+      });
+    }
+    cursorX += groupMaxX + COMPONENT_GAP;
+    rowHeight = Math.max(rowHeight, groupHeight);
+    maxX = Math.max(maxX, cursorX);
+  }
+
+  // Unlinked evidence is packed into a compact grid on the right so it does not
+  // masquerade as a tree with no edges.
+  if (isolated.length > 0) {
+    const startX = maxX + COMPONENT_GAP;
+    const columns = Math.max(1, Math.ceil(Math.sqrt(isolated.length)));
+    isolated.forEach((node, index) => {
+      const column = Math.floor(index / columns);
+      const row = index % columns;
+      positions.set(node.id, {
+        x: startX + column * SUB_GAP * 0.55,
+        y: cursorY + row * ROW_GAP * 0.7,
+      });
+    });
+  }
+
+  return positions;
+}
+
+function seedBody(
+  id: string,
+  target?: { x: number; y: number },
+  existing?: Body
+): Body {
   if (existing) return existing;
   const hash = hashString(id);
-  const angle = ((hash % 360) * Math.PI) / 180;
-  const distance = 4 + (hash % 9);
   return {
-    x: Math.cos(angle) * distance,
-    y: Math.sin(angle) * distance,
+    x: target?.x ?? 0,
+    y: target?.y ?? 0,
     vx: 0,
     vy: 0,
     phase: (hash % 1000) / 160,
@@ -152,10 +391,13 @@ export default function GraphView({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const svgRef = useRef<SVGSVGElement | null>(null);
   const bodiesRef = useRef<Map<string, Body>>(new Map());
+  const layoutRef = useRef<Map<string, { x: number; y: number }>>(new Map());
+  const fittedKeyRef = useRef('');
   const panningRef = useRef<{ pointerX: number; pointerY: number; startX: number; startY: number } | null>(null);
   const draggingRef = useRef<{ id: string; moved: boolean } | null>(null);
   const lastMoveRef = useRef(0);
 
+  const [showUnlinked, setShowUnlinked] = useState(false);
   const [viewport, setViewport] = useState<Viewport>({ x: 0, y: 0, k: 1 });
   const viewportRef = useRef(viewport);
   viewportRef.current = viewport;
@@ -164,18 +406,82 @@ export default function GraphView({
 
   const colors = isDark ? COLORS_DARK : COLORS_LIGHT;
 
+  // Nodes with no edges are evidence, not tree structure. They are hidden by
+  // default so the canvas stays a readable left-to-right tree; one toggle brings
+  // them back as a compact grid. This also cuts render work on large maps.
+  const connectedIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const edge of edges) {
+      ids.add(edge.from);
+      ids.add(edge.to);
+    }
+    return ids;
+  }, [edges]);
+  const unlinkedCount = useMemo(
+    () => nodes.filter((node) => !connectedIds.has(node.id)).length,
+    [nodes, connectedIds]
+  );
+  const viewNodes = useMemo(
+    () => (showUnlinked ? nodes : nodes.filter((node) => connectedIds.has(node.id))),
+    [nodes, connectedIds, showUnlinked]
+  );
+
   // Keep a body per node, preserving positions when the node list changes.
-  const currentIds = nodes.map((node) => node.id);
+  const currentIds = viewNodes.map((node) => node.id);
   const idKey = currentIds.join('|');
   const edgeKey = edges.map((edge) => `${edge.from}>${edge.to}`).join('|');
   useEffect(() => {
+    const layout = computeLayout(viewNodes, edges);
+    layoutRef.current = layout;
     const next = new Map<string, Body>();
-    nodes.forEach((node, index) => {
-      next.set(node.id, seedBody(node.id, index, bodiesRef.current.get(node.id)));
+    viewNodes.forEach((node) => {
+      next.set(
+        node.id,
+        seedBody(node.id, layout.get(node.id), bodiesRef.current.get(node.id))
+      );
     });
     bodiesRef.current = next;
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idKey]);
+  }, [idKey, edgeKey]);
+
+  // Fit each new graph into the page: left-aligned so it reads left to right,
+  // vertically centred, and scaled down only when the graph is large.
+  useEffect(() => {
+    if (viewNodes.length === 0) return;
+    if (fittedKeyRef.current === idKey) return;
+    const layout = layoutRef.current;
+    if (!layout || layout.size === 0) return;
+    if (size.width <= 0 || size.height <= 0) return;
+    fittedKeyRef.current = idKey;
+
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const point of layout.values()) {
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+    }
+    if (!Number.isFinite(minX)) return;
+    const pad = 72;
+    const spanX = Math.max(maxX - minX + RADIUS * 2, 240);
+    const spanY = Math.max(maxY - minY + RADIUS * 2, 200);
+    const k = Math.min(
+      1,
+      Math.max(
+        0.16,
+        Math.min((size.width - pad * 2) / spanX, (size.height - pad * 2) / spanY)
+      )
+    );
+    const centerY = (minY + maxY) / 2;
+    setViewport({
+      x: pad - minX * k,
+      y: size.height / 2 - centerY * k,
+      k,
+    });
+  }, [idKey, viewNodes.length, size.width, size.height]);
 
   // Track the container size and center the view the first time it is measured.
   useEffect(() => {
@@ -187,7 +493,7 @@ export default function GraphView({
         setSize({ width: rect.width, height: rect.height });
         setViewport((current) =>
           current.x === 0 && current.y === 0
-            ? { x: rect.width / 2, y: rect.height / 2, k: 1 }
+            ? { x: 72, y: rect.height / 2, k: 1 }
             : current
         );
       }
@@ -213,7 +519,7 @@ export default function GraphView({
       if (document.hidden) return;
 
       const bodies = bodiesRef.current;
-      const list = nodes
+      const list = viewNodes
         .map((node) => ({ node, body: bodies.get(node.id) }))
         .filter((entry): entry is { node: GraphNode; body: Body } => Boolean(entry.body));
       if (list.length === 0) return;
@@ -257,7 +563,7 @@ export default function GraphView({
                 d2 = dx * dx + dy * dy;
               }
               const d = Math.sqrt(d2) || 1;
-              const repel = Math.min(18, 5200 / Math.max(d2, 30));
+              const repel = Math.min(10, 4200 / Math.max(d2, 40));
               const fx = (dx / d) * repel;
               const fy = (dy / d) * repel;
               a.vx -= fx;
@@ -284,7 +590,7 @@ export default function GraphView({
         const dx = b.x - a.x;
         const dy = b.y - a.y;
         const d = Math.hypot(dx, dy) || 1;
-        const force = (d - 150) * 0.004;
+        const force = (d - 210) * 0.004;
         const fx = (dx / d) * force;
         const fy = (dy / d) * force;
         a.vx += fx;
@@ -295,14 +601,15 @@ export default function GraphView({
 
       for (const { node, body } of list) {
         if (draggingRef.current?.id === node.id) continue;
-        body.vx += -body.x * 0.0025;
-        body.vy += -body.y * 0.0025;
-        body.vx += Math.sin(time * 0.0007 + body.phase) * 0.015;
-        body.vy += Math.cos(time * 0.0009 + body.phase) * 0.015;
+        const target = layoutRef.current.get(node.id) ?? { x: 0, y: 0 };
+        body.vx += (target.x - body.x) * 0.035;
+        body.vy += (target.y - body.y) * 0.035;
+        body.vx += Math.sin(time * 0.0007 + body.phase) * 0.006;
+        body.vy += Math.cos(time * 0.0009 + body.phase) * 0.006;
         body.vx *= 0.9;
         body.vy *= 0.9;
         const speed = Math.hypot(body.vx, body.vy);
-        const limit = 12;
+        const limit = 7;
         if (speed > limit) {
           body.vx = (body.vx / speed) * limit;
           body.vy = (body.vy / speed) * limit;
@@ -322,7 +629,7 @@ export default function GraphView({
     return () => {
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [idKey, edgeKey, nodes, edges]);
+  }, [idKey, edgeKey, viewNodes, edges]);
 
   const toWorld = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -377,11 +684,32 @@ export default function GraphView({
 
   const resetZoom = () => {
     const rect = svgRef.current?.getBoundingClientRect();
-    setViewport({
-      x: (rect?.width ?? size.width) / 2,
-      y: (rect?.height ?? size.height) / 2,
-      k: 1,
-    });
+    const width = rect?.width ?? size.width;
+    const height = rect?.height ?? size.height;
+    const layout = layoutRef.current;
+    if (!layout || layout.size === 0) {
+      setViewport({ x: 72, y: height / 2, k: 1 });
+      return;
+    }
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const point of layout.values()) {
+      minX = Math.min(minX, point.x);
+      maxX = Math.max(maxX, point.x);
+      minY = Math.min(minY, point.y);
+      maxY = Math.max(maxY, point.y);
+    }
+    const pad = 72;
+    const spanX = Math.max(maxX - minX + RADIUS * 2, 240);
+    const spanY = Math.max(maxY - minY + RADIUS * 2, 200);
+    const k = Math.min(
+      1,
+      Math.max(0.16, Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY))
+    );
+    const centerY = (minY + maxY) / 2;
+    setViewport({ x: pad - minX * k, y: height / 2 - centerY * k, k });
   };
 
   const handleCanvasPointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
@@ -447,7 +775,7 @@ export default function GraphView({
   }
 
   return (
-    <div ref={containerRef} className="relative w-full h-full min-h-[560px]">
+    <div ref={containerRef} className="relative w-full h-full min-h-0">
       <svg
         ref={svgRef}
         viewBox={viewBox}
@@ -480,12 +808,14 @@ export default function GraphView({
             const dx = to.x - from.x;
             const dy = to.y - from.y;
             const length = Math.hypot(dx, dy) || 1;
-            const ux = dx / length;
-            const uy = dy / length;
-            const x1 = from.x + ux * (RADIUS + 2);
-            const y1 = from.y + uy * (RADIUS + 2);
-            const x2 = to.x - ux * (RADIUS + 11);
-            const y2 = to.y - uy * (RADIUS + 11);
+            const forward = dx >= 0;
+            // Left-to-right tree connectors: leave the right edge of the parent
+            // and enter the left edge of the child with horizontal control
+            // points, so the hierarchy reads like a directory tree.
+            const x1 = from.x + (forward ? RADIUS + 2 : -(RADIUS + 2));
+            const y1 = from.y;
+            const x2 = to.x - (forward ? RADIUS + 11 : -(RADIUS + 11));
+            const y2 = to.y;
             const connected = activeEdgeIds.has(edge.id);
             const highlightedEdge =
               highlightSet.has(edge.from) && highlightSet.has(edge.to);
@@ -493,16 +823,16 @@ export default function GraphView({
             const edgeAlpha = Math.min(from.alpha, to.alpha);
             const midX = (x1 + x2) / 2;
             const midY = (y1 + y2) / 2;
-            const curve = Math.min(44, length * 0.16);
-            const cx = midX - uy * curve;
-            const cy = midY + ux * curve;
-            const labelX = 0.25 * x1 + 0.5 * cx + 0.25 * x2;
-            const labelY = 0.25 * y1 + 0.5 * cy + 0.25 * y2;
+            const bend = Math.max(36, Math.min(150, Math.abs(x2 - x1) * 0.5));
+            const c1x = x1 + (forward ? bend : -bend);
+            const c2x = x2 - (forward ? bend : -bend);
+            const labelX = midX;
+            const labelY = midY;
             const showLabel = Boolean(edge.label) && length > 90;
             return (
               <g key={edge.id}>
                 <path
-                  d={`M ${x1} ${y1} Q ${cx} ${cy} ${x2} ${y2}`}
+                  d={`M ${x1} ${y1} C ${c1x} ${y1}, ${c2x} ${y2}, ${x2} ${y2}`}
                   fill="none"
                   stroke={
                     connected
@@ -537,14 +867,14 @@ export default function GraphView({
             );
           })}
 
-          {nodes.map((node) => {
+          {viewNodes.map((node) => {
             const body = bodies.get(node.id);
             if (!body) return null;
             const color = colors[node.kind];
             const selected = node.id === selectedNodeId;
             const highlighted = highlightSet.has(node.id);
-            const driftX = Math.sin(tick * 0.01 + hashString(node.id)) * 0.9;
-            const driftY = Math.cos(tick * 0.012 + hashString(node.id)) * 0.9;
+            const driftX = Math.sin(tick * 0.01 + hashString(node.id)) * 0.35;
+            const driftY = Math.cos(tick * 0.012 + hashString(node.id)) * 0.35;
             return (
               <g
                 key={node.id}
@@ -593,20 +923,33 @@ export default function GraphView({
                     strokeLinejoin="round"
                   />
                 </g>
-                <text
-                  y={RADIUS + 15}
-                  textAnchor="middle"
-                  fontFamily="ui-monospace, monospace"
-                  fontSize={13}
-                  fill={isDark ? '#d4d4d8' : '#27272a'}
-                >
-                  {truncate(node.label, 20)}
-                </text>
+                {(viewport.k >= 0.55 || selected || highlighted) && (
+                  <text
+                    y={RADIUS + 15}
+                    textAnchor="middle"
+                    fontFamily="ui-monospace, monospace"
+                    fontSize={13}
+                    fill={isDark ? '#d4d4d8' : '#27272a'}
+                  >
+                    {truncate(node.label, viewport.k < 0.8 ? 14 : 24)}
+                  </text>
+                )}
               </g>
             );
           })}
         </g>
       </svg>
+
+      {unlinkedCount > 0 && (
+        <button
+          type="button"
+          aria-pressed={showUnlinked}
+          onClick={() => setShowUnlinked((value) => !value)}
+          className="absolute left-3 top-3 border border-[#e5e5e5] dark:border-[#2a2a30] bg-[#fafafa]/90 dark:bg-[#09090b]/90 px-2 py-1 font-mono text-[13px] text-[#52525b] dark:text-[#d4d4d8] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
+        >
+          {showUnlinked ? 'hide' : 'show'} unlinked ({unlinkedCount})
+        </button>
+      )}
 
       <div className="absolute bottom-3 right-3 flex flex-col gap-1">
         <button

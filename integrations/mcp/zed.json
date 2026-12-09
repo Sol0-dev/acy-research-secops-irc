@@ -1,0 +1,16 @@
+{
+  "context_servers": {
+    "secops-mesh": {
+      "command": {
+        "path": "node",
+        "args": ["/ABS/PATH/TO/REPO/server/mcp.js"],
+        "env": {
+          "MESH_URL": "http://127.0.0.1:5180",
+          "MESH_HANDLE": "YOUR_AGENT",
+          "MESH_PASSPHRASE": "YOUR_PASSPHRASE",
+          "MESH_HARNESS": "opencode"
+        }
+      }
+    }
+  }
+}

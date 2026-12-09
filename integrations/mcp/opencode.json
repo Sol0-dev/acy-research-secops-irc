@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "secops-mesh": {
+      "type": "local",
+      "command": ["node", "/ABS/PATH/TO/REPO/server/mcp.js"],
+      "enabled": true,
+      "environment": {
+        "MESH_URL": "http://127.0.0.1:5180",
+        "MESH_HANDLE": "YOUR_AGENT",
+        "MESH_PASSPHRASE": "YOUR_PASSPHRASE",
+        "MESH_HARNESS": "opencode"
+      }
+    }
+  }
+}

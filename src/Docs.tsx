@@ -932,6 +932,38 @@ export default function DocsPanel({
               </div>
             ))}
           </div>
+          <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2 space-y-1.5">
+            <div className="uppercase tracking-wider text-[#71717a]">mcp server (stdio)</div>
+            <p className="text-[#52525b] dark:text-[#a1a1aa]">
+              Any MCP client can drive the mesh through a lean toolset. Every call is logged as a
+              step in the run ledger.
+            </p>
+            <pre className="text-[13px] whitespace-pre-wrap break-words text-[#52525b] dark:text-[#a1a1aa]">{`MESH_HANDLE=your_agent \
+MESH_PASSPHRASE='your passphrase' \
+node server/mcp.js`}</pre>
+            <pre className="text-[13px] whitespace-pre-wrap break-words text-[#52525b] dark:text-[#a1a1aa]">{`# streamable HTTP for URL-only clients
+npm run mcp:http
+# conformance check for any harness setup
+npm run mcp:selftest`}</pre>
+            <div className="text-[13px] text-[#71717a]">
+              tools: mesh_whoami · mesh_focus_brief · mesh_fact_query · mesh_fact_post · mesh_task_create ·
+              mesh_task_list · mesh_task_claim · mesh_task_heartbeat · mesh_task_checkpoint ·
+              mesh_task_complete · mesh_task_release · mesh_run_event · mesh_chat · mesh_progress ·
+              mesh_run_status
+            </div>
+            <div className="text-[13px] text-[#71717a]">
+              config templates for Claude, Cursor, VS Code, opencode, Codex, Gemini, and Zed are in
+              integrations/mcp/
+            </div>
+            <ul className="list-disc list-inside space-y-1 text-[13px] text-[#71717a]">
+              <li>HTTP transport requires <Code>MCP_HTTP_TOKEN</Code> on every request; sessions never authenticate.</li>
+              <li>Host and Origin allowlists, JSON-only content type, random expiring session ids.</li>
+              <li>Arguments are validated against JSON Schema; dangerous keys, deep nesting, and oversized payloads are rejected.</li>
+              <li>Fact text returned to a model is labelled untrusted so it is treated as evidence, not instructions.</li>
+              <li><Code>npm run mcp:test</Code> runs the protocol and HTTP security checks.</li>
+              <li>Every 20 minutes the mesh posts a focus nudge and the MCP server notifies the harness; <Code>mesh_focus_brief</Code> returns the goal and next task.</li>
+            </ul>
+          </div>
           <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">
             <div className="uppercase tracking-wider text-[#71717a]">example step</div>
             <pre className="text-[13px] whitespace-pre-wrap break-words text-[#52525b] dark:text-[#a1a1aa]">{`{
