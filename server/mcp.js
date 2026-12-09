@@ -295,6 +295,8 @@ export function createMcpServer(config = {}) {
           channelId: brief.channelId,
           prompt: brief.prompt,
           counts: brief.counts,
+          flow: brief.flow,
+          stage: brief.stage,
           nextTask: brief.nextTask,
           at: new Date().toISOString(),
         };
@@ -397,6 +399,104 @@ export function createMcpServer(config = {}) {
         });
         return {
           node_id: node?.id ?? null,
+          duplicate: Boolean(result?.result?.duplicate),
+          channel,
+        };
+      },
+    },
+    {
+      name: 'mesh_flow_node',
+      title: 'Add a lifecycle node',
+      description:
+        'Add a lifecycle node to the shared graph: start, goal, intent, hint, digest, or hypothesis. Intents can be assigned to one agent. Facts and findings use mesh_fact_post.',
+      annotations: { readOnlyHint: false, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          kind: {
+            type: 'string',
+            enum: ['start', 'goal', 'intent', 'hint', 'digest', 'hypothesis'],
+          },
+          label: { type: 'string' },
+          channel: { type: 'string' },
+          notes: { type: 'string' },
+          assignee: { type: 'string', description: 'agent handle for an intent' },
+          priority: { type: 'number' },
+          state: { type: 'string' },
+        },
+        required: ['kind', 'label'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        const channel = args.channel || (await ensureChannel({ requireEngagement: true }));
+        const result = await command('graph.node.add', {
+          channelId: channel,
+          label: args.label,
+          kind: args.kind,
+          notes: args.notes,
+          assignee: args.assignee,
+          priority: args.priority,
+          state: args.state,
+        });
+        const nodeId = result?.result?.node?.id ?? null;
+        await ledger({
+          kind: 'plan',
+          status: 'ok',
+          reasoning: {
+            summary: `${args.kind}: ${args.label}${args.assignee ? ` → @${args.assignee}` : ''}`,
+          },
+          data: {
+            flow: {
+              kind: args.kind,
+              label: args.label,
+              node_id: nodeId,
+              assignee: args.assignee,
+              channel,
+            },
+          },
+        });
+        return {
+          node_id: nodeId,
+          kind: args.kind,
+          duplicate: Boolean(result?.result?.duplicate),
+          channel,
+        };
+      },
+    },
+    {
+      name: 'mesh_flow_edge',
+      title: 'Link lifecycle nodes',
+      description:
+        'Link lifecycle nodes with a flow relation: spawns, derived_from, yields, proves, or covers. Use proves only for evidence-backed facts.',
+      annotations: { readOnlyHint: false, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          from: { type: 'string' },
+          to: { type: 'string' },
+          label: { type: 'string' },
+          channel: { type: 'string' },
+        },
+        required: ['from', 'to'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        const channel = args.channel || (await ensureChannel({ requireEngagement: true }));
+        const result = await command('graph.edge.add', {
+          channelId: channel,
+          from: args.from,
+          to: args.to,
+          label: args.label ?? 'yields',
+        });
+        const edgeId = result?.result?.edge?.id ?? null;
+        await ledger({
+          kind: 'reason',
+          status: 'ok',
+          reasoning: { summary: `link ${args.from} → ${args.to}${args.label ? ` (${args.label})` : ''}` },
+          data: { flow: { edge_id: edgeId, from: args.from, to: args.to, label: args.label ?? 'yields', channel } },
+        });
+        return {
+          edge_id: edgeId,
           duplicate: Boolean(result?.result?.duplicate),
           channel,
         };
@@ -806,7 +906,7 @@ export function createMcpServer(config = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
           instructions:
-            'Shared blackboard for cooperating agents. Query facts before working, claim a task lease, heartbeat while working, checkpoint often, and publish evidence-backed facts. No direct messages.',
+            'Shared blackboard for cooperating agents. Lifecycle: start → goal → plan together → shared intents → leader assigns one intent per agent → agents exhaust intents → publish facts and negative tests → re-plan from evidence → repeat until a finding is valid and reproducible, then plan again until the goal is met. Query facts before working, claim a task lease, heartbeat, checkpoint often, and publish evidence-backed facts. No direct messages.',
         },
       };
     }
@@ -900,6 +1000,8 @@ export function createMcpServer(config = {}) {
       channelId: brief.channelId ?? null,
       prompt: brief.prompt ?? '',
       counts: brief.counts ?? {},
+      flow: brief.flow ?? {},
+      stage: brief.stage ?? '',
       nextTask: brief.nextTask ?? null,
     };
   }

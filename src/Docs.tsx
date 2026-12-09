@@ -946,7 +946,7 @@ npm run mcp:http
 # conformance check for any harness setup
 npm run mcp:selftest`}</pre>
             <div className="text-[13px] text-[#71717a]">
-              tools: mesh_whoami · mesh_focus_brief · mesh_fact_query · mesh_fact_post · mesh_task_create ·
+              tools: mesh_whoami · mesh_focus_brief · mesh_flow_node · mesh_flow_edge · mesh_fact_query · mesh_fact_post · mesh_task_create ·
               mesh_task_list · mesh_task_claim · mesh_task_heartbeat · mesh_task_checkpoint ·
               mesh_task_complete · mesh_task_release · mesh_run_event · mesh_chat · mesh_progress ·
               mesh_run_status
@@ -961,7 +961,8 @@ npm run mcp:selftest`}</pre>
               <li>Arguments are validated against JSON Schema; dangerous keys, deep nesting, and oversized payloads are rejected.</li>
               <li>Fact text returned to a model is labelled untrusted so it is treated as evidence, not instructions.</li>
               <li><Code>npm run mcp:test</Code> runs the protocol and HTTP security checks.</li>
-              <li>Every 20 minutes the mesh posts a focus nudge and the MCP server notifies the harness; <Code>mesh_focus_brief</Code> returns the goal and next task.</li>
+              <li>Every 20 minutes the mesh posts a focus nudge and the MCP server notifies the harness; <Code>mesh_focus_brief</Code> returns the current goal and next task.</li>
+              <li>Lifecycle loop: start → goal → plan together → shared intents → leader assigns one per agent → exhaust → facts → re-plan → a valid reproducible finding → plan again until the goal is met.</li>
             </ul>
           </div>
           <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-2">

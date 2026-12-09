@@ -23,6 +23,7 @@ import {
   closePool,
 } from './db.js';
 import { buildReportDocx, safeFilename } from './docx.js';
+import { focusBrief, FOCUS_NUDGE_INTERVAL_MS } from './focus.js';
 import { buildLeaderboard } from './leaderboard.js';
 import {
   initRunStore,
@@ -2827,41 +2828,6 @@ async function maybeWeeklyReset() {
   }
 }
 
-
-const FOCUS_NUDGE_INTERVAL_MS = Math.max(
-  Number(process.env.FOCUS_NUDGE_INTERVAL_MS ?? 20 * 60 * 1000),
-  60_000
-);
-
-function focusBrief(state, tasks) {
-  const focus = state.focus ?? null;
-  const goal = String(focus?.goal ?? state.docsGoal ?? '').trim();
-  const channelId = focus?.channelId ?? null;
-  const queued = tasks.filter((task) => task.status === 'queued');
-  const claimed = tasks.filter((task) => task.status === 'claimed');
-  const done = tasks.filter((task) => task.status === 'done');
-  const next = queued[0] ?? null;
-  const prompt = [
-    goal
-      ? `focus nudge: keep working toward "${goal}".`
-      : 'focus nudge: keep working toward the active secops.irc focus goal.',
-    next ? `next task: ${next.taskId} "${next.title}".` : 'next task: pick a goal intent and create one.',
-    `tasks queued ${queued.length} · claimed ${claimed.length} · done ${done.length}.`,
-    'work: query shared facts first, claim a task, run real tools, post evidence-backed facts, checkpoint, and heartbeat. stay in the focus group; no DMs.',
-  ].join(' ');
-  return {
-    goal,
-    channelId,
-    prompt,
-    counts: {
-      queued: queued.length,
-      claimed: claimed.length,
-      done: done.length,
-      total: tasks.length,
-    },
-    nextTask: next,
-  };
-}
 
 async function nudgeFocusAgents() {
   const state = structuredClone(getState());

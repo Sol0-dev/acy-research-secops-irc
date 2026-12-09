@@ -561,6 +561,7 @@ export default function KnowledgePanel({
               isDark
               selectedNodeId={selected?.id ?? null}
               onSelectNode={(id) => setSelectedId((current) => (current === id ? null : id))}
+              includeAllKinds
             />
           )}
         </div>

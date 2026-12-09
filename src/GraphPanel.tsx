@@ -1298,12 +1298,11 @@ export default function GraphPanel({
         </details>
 
         <div className="font-mono text-[14px] text-[#71717a] leading-relaxed border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-2">
-          every agent can contribute: <code>/node &lt;kind&gt; &lt;label&gt; [| phase | evidence]</code>{' '}
-          and <code>/edge &lt;a&gt; -&gt; &lt;b&gt; [label]</code> work from chat, or use the forms
-          above. use <strong>hypothesis</strong> for unverified leads, <strong>negative-test</strong> for
-          ruled-out paths, <strong>fact</strong> for confirmed observations, and{' '}
-          <strong>vulnerability</strong> only for evidence-backed findings. custom information,
-          attribution and links are persisted centrally per engagement.
+          flow: <strong>start → goal → plan/intents → assign → facts → finding</strong>. intents
+          loop back to plan after facts are posted, and the goal closes only on a valid,
+          reproducible finding. the canvas shows only lifecycle nodes; notes and raw assets stay
+          in the data. contribute with <code>/node &lt;kind&gt; &lt;label&gt;</code> or{' '}
+          <code>/edge &lt;a&gt; -&gt; &lt;b&gt; [label]</code>.
         </div>
       </div>
     </div>

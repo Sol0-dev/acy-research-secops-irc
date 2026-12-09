@@ -108,6 +108,9 @@ interface GraphViewProps {
   selectedNodeId: string | null;
   onSelectNode: (id: string) => void;
   highlightedNodeIds?: string[];
+  // Knowledge view keeps every kind (assets, notes) while still using the
+  // lifecycle-aware left-to-right order.
+  includeAllKinds?: boolean;
 }
 
 function hashString(value: string): number {
@@ -139,6 +142,29 @@ const KIND_ORDER: GraphNodeKind[] = [
   'note',
 ];
 
+// Mission-flow order. When a graph contains flow nodes, the canvas becomes a
+// left-to-right pipeline: start → goal → intent → fact → finding.
+const FLOW_STAGE: Partial<Record<GraphNodeKind, number>> = {
+  start: 0,
+  goal: 1,
+  intent: 2,
+  hint: 2,
+  hypothesis: 2,
+  digest: 3,
+  fact: 3,
+  'negative-test': 3,
+  vulnerability: 4,
+  finding: 4,
+};
+
+const FLOW_LABELS = [
+  'START',
+  'GOAL',
+  'PLAN · INTENTS · ASSIGN',
+  'FACTS · NEGATIVE TESTS',
+  'VALIDATED FINDING',
+];
+
 const LAYER_GAP = 230;
 const ROW_GAP = 92;
 
@@ -152,7 +178,8 @@ function kindRank(kind: GraphNodeKind): number {
 // This keeps each graph readable instead of exploding from the centre.
 function computeLayout(
   nodes: GraphNode[],
-  edges: GraphEdge[]
+  edges: GraphEdge[],
+  includeAllKinds = false
 ): Map<string, { x: number; y: number }> {
   const ids = new Set(nodes.map((node) => node.id));
   const children = new Map<string, string[]>();
@@ -172,6 +199,80 @@ function computeLayout(
     neighbours.get(edge.from)?.push(edge.to);
     neighbours.get(edge.to)?.push(edge.from);
     indegree.set(edge.to, (indegree.get(edge.to) ?? 0) + 1);
+  }
+
+  const isFlowGraph = nodes.some((node) => FLOW_STAGE[node.kind] !== undefined);
+  if (isFlowGraph) {
+    // One global pipeline. Nodes are placed by max(edge depth, kind stage), so
+    // an unlinked fact still appears in the fact column instead of drifting
+    // into a separate component.
+    const depth = new Map<string, number>();
+    const queue: string[] = [];
+    for (const node of nodes) {
+      if ((indegree.get(node.id) ?? 0) === 0) {
+        queue.push(node.id);
+        depth.set(node.id, 0);
+      }
+    }
+    let guard = 0;
+    while (queue.length > 0 && guard < nodes.length * 8) {
+      const id = queue.shift() as string;
+      guard += 1;
+      const base = depth.get(id) ?? 0;
+      for (const child of children.get(id) ?? []) {
+        const next = base + 1;
+        if ((depth.get(child) ?? -1) < next) {
+          depth.set(child, next);
+          queue.push(child);
+        }
+      }
+    }
+    // Strict pipeline: a kind owns its column. Loop-back edges (fact → new
+    // intent, finding → plan) stay visible as backwards links instead of
+    // pushing nodes into later columns.
+    const level = new Map<string, number>();
+    for (const node of nodes) {
+      const stage = FLOW_STAGE[node.kind];
+      level.set(
+        node.id,
+        includeAllKinds ? Math.max(depth.get(node.id) ?? 0, stage ?? 0) : stage ?? 0
+      );
+    }
+
+    const levels = [...new Set(level.values())].sort((a, b) => a - b);
+    const orderIndex = new Map<string, number>();
+    const positions = new Map<string, { x: number; y: number }>();
+    const PER_COLUMN = 10;
+    const COLUMN_GAP = 140;
+    for (const current of levels) {
+      const list = nodes.filter((node) => level.get(node.id) === current);
+      list.sort((a, b) => {
+        const center = (node: GraphNode) => {
+          const sources = parents.get(node.id) ?? [];
+          if (sources.length === 0) return 0.5;
+          return (
+            sources.reduce((sum, source) => sum + (orderIndex.get(source) ?? 0.5), 0) /
+            sources.length
+          );
+        };
+        const delta = center(a) - center(b);
+        if (Math.abs(delta) > 0.001) return delta;
+        return kindRank(a.kind) - kindRank(b.kind) || a.label.localeCompare(b.label);
+      });
+      list.forEach((node, index) => {
+        orderIndex.set(node.id, list.length > 1 ? index / (list.length - 1) : 0.5);
+      });
+      list.forEach((node, index) => {
+        const column = Math.floor(index / PER_COLUMN);
+        const rowIndex = index % PER_COLUMN;
+        const rows = Math.min(PER_COLUMN, list.length - column * PER_COLUMN);
+        positions.set(node.id, {
+          x: current * LAYER_GAP + column * COLUMN_GAP,
+          y: (rowIndex - (rows - 1) / 2) * ROW_GAP,
+        });
+      });
+    }
+    return positions;
   }
 
   // Weakly connected components. Each one is laid out as its own tree so two
@@ -384,6 +485,7 @@ export default function GraphView({
   selectedNodeId,
   onSelectNode,
   highlightedNodeIds = [],
+  includeAllKinds = false,
 }: GraphViewProps) {
   const rawId = useId();
   const markerId = `graph-arrow-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`;
@@ -421,9 +523,26 @@ export default function GraphView({
     () => nodes.filter((node) => !connectedIds.has(node.id)).length,
     [nodes, connectedIds]
   );
-  const viewNodes = useMemo(
-    () => (showUnlinked ? nodes : nodes.filter((node) => connectedIds.has(node.id))),
-    [nodes, connectedIds, showUnlinked]
+  const isFlowGraph = useMemo(
+    () => nodes.some((node) => FLOW_STAGE[node.kind] !== undefined),
+    [nodes]
+  );
+  const viewNodes = useMemo(() => {
+    if (isFlowGraph && !includeAllKinds) {
+      // Nothing more, nothing less: the mission canvas shows only the
+      // lifecycle kinds. Loose notes and raw assets stay in the data.
+      return nodes.filter((node) => FLOW_STAGE[node.kind] !== undefined);
+    }
+    if (includeAllKinds) return nodes;
+    return showUnlinked ? nodes : nodes.filter((node) => connectedIds.has(node.id));
+  }, [nodes, connectedIds, showUnlinked, isFlowGraph, includeAllKinds]);
+  const visibleIds = useMemo(
+    () => new Set(viewNodes.map((node) => node.id)),
+    [viewNodes]
+  );
+  const viewEdges = useMemo(
+    () => edges.filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to)),
+    [edges, visibleIds]
   );
 
   // Keep a body per node, preserving positions when the node list changes.
@@ -431,7 +550,7 @@ export default function GraphView({
   const idKey = currentIds.join('|');
   const edgeKey = edges.map((edge) => `${edge.from}>${edge.to}`).join('|');
   useEffect(() => {
-    const layout = computeLayout(viewNodes, edges);
+    const layout = computeLayout(viewNodes, viewEdges, includeAllKinds);
     layoutRef.current = layout;
     const next = new Map<string, Body>();
     viewNodes.forEach((node) => {
@@ -583,7 +702,7 @@ export default function GraphView({
         }
       }
 
-      for (const edge of edges) {
+      for (const edge of viewEdges) {
         const a = bodies.get(edge.from);
         const b = bodies.get(edge.to);
         if (!a || !b) continue;
@@ -629,7 +748,7 @@ export default function GraphView({
     return () => {
       if (frame) cancelAnimationFrame(frame);
     };
-  }, [idKey, edgeKey, viewNodes, edges]);
+  }, [idKey, edgeKey, viewNodes, viewEdges]);
 
   const toWorld = (clientX: number, clientY: number) => {
     const rect = svgRef.current?.getBoundingClientRect();
@@ -774,6 +893,15 @@ export default function GraphView({
     }
   }
 
+  const flowHeaderY = (() => {
+    let min = Infinity;
+    for (const node of viewNodes) {
+      const y = bodies.get(node.id)?.y;
+      if (typeof y === 'number') min = Math.min(min, y);
+    }
+    return Number.isFinite(min) ? min - 56 : -56;
+  })();
+
   return (
     <div ref={containerRef} className="relative w-full h-full min-h-0">
       <svg
@@ -801,7 +929,35 @@ export default function GraphView({
         </defs>
 
         <g transform={`translate(${viewport.x}, ${viewport.y}) scale(${viewport.k})`}>
-          {edges.map((edge) => {
+          {isFlowGraph && (
+            <g pointerEvents="none">
+              {FLOW_LABELS.map((label, stage) => {
+                const y = flowHeaderY;
+                return (
+                  <g key={label}>
+                    <text
+                      x={stage * LAYER_GAP}
+                      y={y}
+                      fontFamily="ui-monospace, monospace"
+                      fontSize={13}
+                      letterSpacing={1.2}
+                      fill={isDark ? '#71717a' : '#71717a'}
+                    >
+                      {label}
+                    </text>
+                    <line
+                      x1={stage * LAYER_GAP - 12}
+                      y1={y - 18}
+                      x2={stage * LAYER_GAP - 12}
+                      y2={y + 14}
+                      stroke={isDark ? '#2a2a30' : '#e5e5e5'}
+                    />
+                  </g>
+                );
+              })}
+            </g>
+          )}
+          {viewEdges.map((edge) => {
             const from = bodies.get(edge.from);
             const to = bodies.get(edge.to);
             if (!from || !to) return null;
@@ -940,7 +1096,7 @@ export default function GraphView({
         </g>
       </svg>
 
-      {unlinkedCount > 0 && (
+      {unlinkedCount > 0 && !isFlowGraph && !includeAllKinds && (
         <button
           type="button"
           aria-pressed={showUnlinked}
