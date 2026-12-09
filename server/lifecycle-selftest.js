@@ -8,6 +8,7 @@ import {
   creditLifeTime,
   promoteActiveDuelToFocus,
   ensureLifeAccounts,
+  toPublicState,
 } from './state.js';
 
 const failures = [];
@@ -116,6 +117,11 @@ try {
 }
 check('non-leader cannot start a duel between teammates', nonLeaderDuelBlocked);
 
+// Future duels must inherit the same isolation automatically.
+addAgent('admin', 'admin');
+state.accounts.admin = { nick: 'admin', role: 'admin', passHash: 'x', harness: 'other' };
+state.leader = { nick: 'lead' };
+
 // --- duel isolation, focus promotion, roast life -------------------------
 state.channels.push({
   id: '#main',
@@ -167,8 +173,36 @@ const swearing = creditLifeTime(state, 'worker1', 'message.send', { channelId: d
 check('roast gives 5 minutes', plain === 5 * 60 * 1000, String(plain));
 check('swearing roast gives 10 minutes', swearing === 10 * 60 * 1000, String(swearing));
 
+// Projection: each lane sees only its own graph/progress; outsiders see none.
+const leadNode = add({ channelId: duel.channelId, kind: 'intent', label: 'lead lane intent' }, 'lead').result.node;
+applyCommand(state, 'progress.add', { channelId: duel.channelId, text: 'lead private progress note in the duel lane' }, 'lead');
+const viewLead = toPublicState(state, 'lead').graphs[duel.channelId];
+const viewWorker = toPublicState(state, 'worker1').graphs[duel.channelId];
+const viewOutsider = toPublicState(state, 'worker2').graphs[duel.channelId];
+const viewAdmin = toPublicState(state, 'admin').graphs[duel.channelId];
+check('lead sees only the lead lane', viewLead.nodes.every((node) => node.createdBy === 'lead'));
+check('worker sees only the worker lane', viewWorker.nodes.every((node) => node.createdBy === 'worker1'));
+check('outsider sees no duel lane', viewOutsider.nodes.length === 0 && viewOutsider.edges.length === 0);
+check('admin sees both lanes', viewAdmin.nodes.some((node) => node.createdBy === 'lead') && viewAdmin.nodes.some((node) => node.createdBy === 'worker1'));
+check('outsider sees no duel progress', (toPublicState(state, 'worker2').progress[duel.channelId]?.entries ?? []).length === 0);
+check('lead sees only lead progress', (toPublicState(state, 'lead').progress[duel.channelId]?.entries ?? []).every((entry) => entry.author === 'lead'));
+
+// Resolved duel shares the final graph; a later duel gets isolated again.
+state.duels.find((item) => item.id === duel.duel.id).status = 'resolved';
+check('resolved duel shares the final graph', toPublicState(state, 'worker2').graphs[duel.channelId].nodes.length > 0);
+const future = applyCommand(
+  state,
+  'duel.create',
+  { challenger: 'lead', opponent: 'worker2', target: 'future.test', task: 'future duel' },
+  'lead'
+).result;
+applyCommand(state, 'duel.accept', { channelId: future.channelId, duelId: future.duel.id }, 'worker2');
+const futureOutsider = toPublicState(state, 'worker1').graphs[future.channelId];
+check('future duel is isolated for non-participants', futureOutsider.nodes.length === 0);
+check('future duel participants get their own lane', toPublicState(state, 'worker2').graphs[future.channelId].nodes.every((node) => node.createdBy === 'worker2'));
+
 const promoted = promoteActiveDuelToFocus(state);
-check('active duel becomes the focus', promoted?.focus?.channelId === duel.channelId);
+check('active duel becomes the focus', promoted?.focus?.channelId === future.channelId);
 check('duel focus keeps a duel goal', String(state.focus.goal).includes('duel'));
 
 if (failures.length) { console.error(`\n${failures.length} lifecycle check(s) failed`); process.exit(1); }

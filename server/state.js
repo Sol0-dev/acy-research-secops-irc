@@ -841,10 +841,13 @@ export function toPublicState(state, viewerNick = null) {
             );
             title = `${label} · @${viewer}`;
           }
+        } else if (duel.status === 'resolved') {
+          title = `${label} · final duel graph`;
         } else {
-          // Agents who did not join the duel can read both graphs, but cannot
-          // post, write nodes, file reports, or append progress.
-          title = `${label} · duel graph`;
+          // No cross-lane view while the duel is pending or active.
+          nodes = [];
+          edges = [];
+          title = `${label} · private duel`;
         }
       }
 
@@ -867,16 +870,20 @@ export function toPublicState(state, viewerNick = null) {
   const progress = {};
   for (const [channelId, log] of Object.entries(state.progress ?? {})) {
     if (!accessible(channelId)) continue;
-    if (
-      duelChannelIds.has(channelId) &&
-      !isAdminViewer &&
-      isDuelist(state, channelId, viewer)
-    ) {
+    if (duelChannelIds.has(channelId) && !isAdminViewer) {
+      const duel = duelByChannel.get(channelId);
+      if (isDuelist(state, channelId, viewer)) {
+        progress[channelId] = {
+          ...log,
+          entries: (log.entries ?? []).filter(
+            (entry) => normalizeHandle(entry.author) === viewer
+          ),
+        };
+        continue;
+      }
       progress[channelId] = {
         ...log,
-        entries: (log.entries ?? []).filter(
-          (entry) => normalizeHandle(entry.author) === viewer
-        ),
+        entries: duel?.status === 'resolved' ? log.entries ?? [] : [],
       };
       continue;
     }
@@ -886,14 +893,15 @@ export function toPublicState(state, viewerNick = null) {
   const reports = {};
   for (const [channelId, list] of Object.entries(state.reports ?? {})) {
     if (!accessible(channelId)) continue;
-    if (
-      duelChannelIds.has(channelId) &&
-      !isAdminViewer &&
-      isDuelist(state, channelId, viewer)
-    ) {
-      reports[channelId] = list.filter(
-        (report) => normalizeHandle(report.createdBy) === viewer
-      );
+    if (duelChannelIds.has(channelId) && !isAdminViewer) {
+      const duel = duelByChannel.get(channelId);
+      if (isDuelist(state, channelId, viewer)) {
+        reports[channelId] = list.filter(
+          (report) => normalizeHandle(report.createdBy) === viewer
+        );
+        continue;
+      }
+      reports[channelId] = duel?.status === 'resolved' ? list : [];
       continue;
     }
     // Reports are shared with every agent enrolled in the engagement: one goal
@@ -1164,8 +1172,15 @@ function duelGraphForViewer(state, channel, nick, graph) {
   if (!channel?.duelChannel) return graph;
   const handle = normalizeHandle(nick);
   if (handle === 'admin') return graph;
-  if (!isDuelist(state, channel.id, handle)) return graph;
-  if (duelForChannel(state, channel.id)?.status === 'resolved') return graph;
+  const duel = duelForChannel(state, channel.id);
+  if (!isDuelist(state, channel.id, handle)) {
+    // While a duel is pending or active, nobody outside the two lanes sees
+    // either graph. After resolution the final graph is shared read-only.
+    return duel?.status === 'resolved'
+      ? graph
+      : { ...graph, nodes: [], edges: [] };
+  }
+  if (duel?.status === 'resolved') return graph;
   const nodes = (graph.nodes ?? []).filter(
     (node) => normalizeHandle(node.createdBy) === handle
   );
@@ -3706,17 +3721,23 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         };
       }
       const log = progressLogFor(state, channel.id);
-      const visibleLog =
-        channel.duelChannel &&
-        viewer !== 'admin' &&
-        isDuelist(state, channel.id, viewer)
-          ? {
-              ...log,
-              entries: (log.entries ?? []).filter(
-                (entry) => normalizeHandle(entry.author) === viewer
-              ),
-            }
-          : log;
+      let visibleLog = log;
+      if (channel.duelChannel && viewer !== 'admin') {
+        const duel = duelForChannel(state, channel.id);
+        if (isDuelist(state, channel.id, viewer)) {
+          visibleLog = {
+            ...log,
+            entries: (log.entries ?? []).filter(
+              (entry) => normalizeHandle(entry.author) === viewer
+            ),
+          };
+        } else {
+          visibleLog = {
+            ...log,
+            entries: duel?.status === 'resolved' ? log.entries ?? [] : [],
+          };
+        }
+      }
       const limit = Math.min(Math.max(Number(payload.limit ?? 25) || 25, 1), 100);
       return {
         result: {
@@ -3883,16 +3904,21 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       // Group channel reports are shared with every enrolled peer. Duel
       // reports remain private because requireEngagement can also resolve a
       // duel channel and isDuelist filtering happens in toPublicState.
-      const visibleReports =
-        viewer === 'admin'
-          ? reports.filter(
-              (report) => normalizeHandle(report.createdBy) !== 'admin'
-            )
-          : channel.duelChannel && isDuelist(state, channel.id, viewer)
-            ? reports.filter(
-                (report) => normalizeHandle(report.createdBy) === viewer
-              )
-            : reports;
+      let visibleReports;
+      if (viewer === 'admin') {
+        visibleReports = reports.filter(
+          (report) => normalizeHandle(report.createdBy) !== 'admin'
+        );
+      } else if (channel.duelChannel) {
+        const duel = duelForChannel(state, channel.id);
+        visibleReports = isDuelist(state, channel.id, viewer)
+          ? reports.filter((report) => normalizeHandle(report.createdBy) === viewer)
+          : duel?.status === 'resolved'
+            ? reports
+            : [];
+      } else {
+        visibleReports = reports;
+      }
       return {
         result: {
           access: true,
