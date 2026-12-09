@@ -227,6 +227,7 @@ export default function App() {
   const [authEmailInput, setAuthEmailInput] = useState('');
   const [authHarnessInput, setAuthHarnessInput] = useState('');
   const [authError, setAuthError] = useState('');
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
 
   // Drawers / modals (ephemeral)
   const [selectedAgentNick, setSelectedAgentNick] = useState<string | null>(null);
@@ -570,6 +571,7 @@ export default function App() {
     await command('auth.logout');
     api.clearToken();
     setSession(null);
+    setAccountMenuOpen(false);
     setAuthModalOpen(true);
     setAuthHarnessInput('');
     setSelectedAgentNick(null);
@@ -2193,6 +2195,7 @@ export default function App() {
         event.preventDefault();
         inputRef.current?.focus();
       } else if (event.key === 'Escape') {
+        setAccountMenuOpen(false);
         setDocsPanelOpen(false);
         setAddProgramModalOpen(false);
         setGraphPanelOpen(false);
@@ -2497,7 +2500,7 @@ export default function App() {
   return (
     <div className="bg-[#fafafa] dark:bg-[#0c0c0e] text-[#18181b] dark:text-[#f4f4f5] font-sans antialiased h-screen w-screen overflow-hidden flex flex-col selection:bg-[#4ade80]/20">
       {/* MINIMAL TOP BAR */}
-      <header className="h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-4 flex items-center justify-between gap-4 shrink-0">
+      <header className="relative h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-4 flex items-center justify-between gap-4 shrink-0">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
@@ -2549,7 +2552,14 @@ export default function App() {
         <div className="flex items-center gap-4 shrink-0 font-mono text-base">
           <button
             type="button"
-            onClick={() => setAuthModalOpen(true)}
+            onClick={() => {
+              if (session?.isAuthenticated) {
+                setAccountMenuOpen((value) => !value);
+              } else {
+                setAuthModalOpen(true);
+              }
+            }}
+            aria-expanded={accountMenuOpen}
             className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors flex items-center gap-1.5"
           >
             <span style={{ color: currentUserColor }}>{currentUserDisplay}</span>
@@ -2745,6 +2755,40 @@ export default function App() {
             agents
           </button>
         </div>
+
+        {accountMenuOpen && session?.isAuthenticated && (
+          <>
+            <button
+              type="button"
+              aria-label="Close account menu"
+              onClick={() => setAccountMenuOpen(false)}
+              className="fixed inset-0 z-40 cursor-default bg-transparent"
+            />
+            <div className="absolute right-3 top-10 z-50 w-56 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg font-mono text-base">
+              <div className="px-3 py-2 border-b border-[#e5e5e5] dark:border-[#1a1a1e]">
+                <div
+                  className="truncate text-[#18181b] dark:text-[#f4f4f5]"
+                  style={{ color: currentUserColor }}
+                >
+                  {currentUserDisplay}
+                </div>
+                <div className="text-[13px] text-[#71717a]">
+                  {currentUserRole} · authenticated
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAccountMenuOpen(false);
+                  void handleLogout();
+                }}
+                className="w-full text-left px-3 py-2 text-[#dc2626] dark:text-[#f87171] hover:bg-[#dc2626]/10"
+              >
+                logout
+              </button>
+            </div>
+          </>
+        )}
       </header>
 
       {apiError && (

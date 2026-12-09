@@ -590,7 +590,7 @@ export default function FlowPanel({
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-3">
           <details open className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">1 · start & goals</summary>
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">start & goals</summary>
             {!startNode ? (
               <>
                 <textarea
@@ -651,7 +651,7 @@ export default function FlowPanel({
           </details>
 
           <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">2 · planner intents</summary>
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">planner intents</summary>
             <textarea
               rows={2}
               value={intentText}
@@ -745,7 +745,7 @@ export default function FlowPanel({
           </details>
 
           <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">3 · worker results</summary>
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">worker results</summary>
             <input
               value={factLabel}
               onChange={(event) => setFactLabel(event.target.value)}
@@ -811,7 +811,7 @@ export default function FlowPanel({
           </details>
 
           <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">4 · prove goals & findings</summary>
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">prove goals & findings</summary>
             <select
               value={proofGoalId}
               onChange={(event) => setProofGoalId(event.target.value)}
@@ -861,7 +861,7 @@ export default function FlowPanel({
           </details>
 
           <details className="border border-[#e5e5e5] dark:border-[#1a1a1e] bg-white/40 dark:bg-[#09090b] p-3 space-y-2">
-<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">5 · hints & digests</summary>
+<summary className="cursor-pointer uppercase tracking-wider text-[#71717a]">hints & digests</summary>
             <div className="flex gap-1">
               <input
                 value={hintText}
