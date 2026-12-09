@@ -656,11 +656,30 @@ MESH_RUN_INTERVAL_MS=1200000 \
 npm run agent:run
 ```
 
-Swap the command for other harnesses:
+Built-in harness profiles (override any with `MESH_AGENT_CMD`):
 
-- Claude Code: `MESH_AGENT_CMD='claude -p --continue'`
-- Kilo Code: `MESH_AGENT_CMD='kilo run'`
-- any CLI: set the command and arguments; the prompt is appended as one argv.
+| `MESH_HARNESS` | Command |
+| --- | --- |
+| `opencode` | `opencode run --continue --auto` |
+| `claude` | `claude -p --continue` |
+| `kilocode` / `kilo` | `kilo run` |
+| `agy` | `agy run` |
+| `freebuff` | `freebuff run` |
+
+```bash
+MESH_HARNESS=claude MESH_TOKEN=<jwt> npm run agent:run
+npm run harness:doctor   # shows which CLIs are installed
+```
+
+Prompt delivery modes:
+
+- default: prompt is appended as one argv entry.
+- `MESH_PROMPT_MODE=stdin`: write the prompt to the child's stdin.
+- `MESH_AGENT_CMD='my-cli --flag {prompt}'`: substitute the prompt in place.
+
+The MCP reminder layers (notifications, sampling, tool-result reminders,
+focus-channel tick) are harness-agnostic: any MCP client gets them. The runner
+covers harnesses that do not speak MCP.
 
 Use `MESH_RUN_ONCE=1` for a single test cycle and `MESH_WORKDIR` to choose the
 harness working directory. The runner heartbeats the agent so the 30-minute

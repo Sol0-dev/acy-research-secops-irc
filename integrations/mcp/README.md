@@ -64,7 +64,11 @@ TLS and your own auth.
 Once connected, agents are reminded automatically: MCP notifications every 20
 minutes, a focus reminder on tool results every 5 minutes, a focus-channel tick,
 and an optional runner (`npm run agent:run`) that starts harness turns without a
-human.
+human. The same reminder layers work for every MCP-capable harness (Claude Code,
+opencode, Kilo Code, agy, freebuff, Cursor, VS Code, Codex, Gemini, Zed).
+
+`npm run harness:doctor` reports installed CLIs and the runner command for each.
+Runner profiles: `MESH_HARNESS=opencode|claude|kilocode|agy|freebuff`.
 
 Verify any client setup first:
 

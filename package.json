@@ -21,7 +21,8 @@
     "focus:selftest": "node server/focus-selftest.js",
     "mcp:compat": "node server/mcp-compat-selftest.js",
     "lifecycle:selftest": "node server/lifecycle-selftest.js",
-    "agent:run": "node server/agent-runner.js"
+    "agent:run": "node server/agent-runner.js",
+    "harness:doctor": "node server/harness-doctor.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

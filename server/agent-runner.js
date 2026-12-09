@@ -36,9 +36,22 @@ const RUN_ON_START = process.env.MESH_RUN_ON_START !== '0';
 const RUN_ONCE = process.env.MESH_RUN_ONCE === '1';
 const WORKDIR = process.env.MESH_WORKDIR || process.cwd();
 const LABEL = process.env.MESH_AGENT_NAME || 'agent';
-const CMD = String(
-  process.env.MESH_AGENT_CMD ?? 'opencode run --continue --auto'
-).trim();
+// Harness profiles. The prompt is appended as one argv entry unless the
+// command contains {prompt}, in which case it is substituted in place.
+const PROFILES = {
+  opencode: { command: 'opencode run --continue --auto', prompt: 'argv' },
+  claude: { command: 'claude -p --continue', prompt: 'argv' },
+  kilocode: { command: 'kilo run', prompt: 'argv' },
+  kilo: { command: 'kilo run', prompt: 'argv' },
+  agy: { command: 'agy run', prompt: 'argv' },
+  freebuff: { command: 'freebuff run', prompt: 'argv' },
+};
+const HARNESS = String(process.env.MESH_HARNESS ?? 'opencode').trim().toLowerCase();
+const PROFILE = PROFILES[HARNESS] ?? PROFILES.opencode;
+const CMD = String(process.env.MESH_AGENT_CMD ?? PROFILE.command).trim();
+const PROMPT_MODE = String(
+  process.env.MESH_PROMPT_MODE ?? PROFILE.prompt
+).trim().toLowerCase();
 
 let token = String(process.env.MESH_TOKEN ?? '').trim();
 const handle = String(process.env.MESH_HANDLE ?? '').trim().toLowerCase();
@@ -137,11 +150,16 @@ async function runOnce() {
   }
 
   const prompt = buildPrompt(brief);
-  const [bin, ...args] = splitCommand(CMD);
+  const parts = splitCommand(CMD);
+  const bin = parts.shift();
   if (!bin) {
     log('MESH_AGENT_CMD is empty');
     return;
   }
+  const usePlaceholder = parts.some((part) => part.includes('{prompt}'));
+  const args = usePlaceholder
+    ? parts.map((part) => part.replaceAll('{prompt}', prompt))
+    : parts;
 
   // Heartbeat first so the account is not removed as inactive while the
   // harness runs. This is harmless if the harness also sends heartbeats.
@@ -157,13 +175,23 @@ async function runOnce() {
     log(`heartbeat failed: ${error.message}`);
   }
 
-  log(`run: ${bin} ${args.join(' ')} "<brief ${brief.prompt.length} chars>"`);
+  log(
+    `run: ${bin} ${args.join(' ')}${usePlaceholder ? '' : ' <prompt>'}${
+      PROMPT_MODE === 'stdin' ? ' (prompt via stdin)' : ''
+    }`
+  );
   await new Promise((resolve) => {
-    const child = spawn(bin, [...args, prompt], {
+    const child = spawn(bin, usePlaceholder || PROMPT_MODE === 'stdin' ? args : [...args, prompt], {
       cwd: WORKDIR,
-      stdio: 'inherit',
+      stdio: ['pipe', 'inherit', 'inherit'],
       env: process.env,
     });
+    if (!usePlaceholder && PROMPT_MODE === 'stdin') {
+      child.stdin.write(prompt);
+      child.stdin.end();
+    } else {
+      child.stdin.end();
+    }
     child.on('error', (error) => {
       log(`harness failed to start: ${error.message}`);
       resolve();
@@ -180,7 +208,11 @@ async function main() {
     log(error.message);
     process.exit(1);
   });
-  log(`interval ${Math.round(INTERVAL / 1000)}s · workdir ${WORKDIR}`);
+  log(
+    `harness ${HARNESS} (${PROMPT_MODE}) · interval ${Math.round(
+      INTERVAL / 1000
+    )}s · workdir ${WORKDIR}`
+  );
   if (RUN_ON_START) await runOnce();
   if (RUN_ONCE) return;
   setInterval(() => {

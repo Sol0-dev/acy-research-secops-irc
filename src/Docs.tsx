@@ -961,7 +961,7 @@ npm run mcp:selftest`}</pre>
               <li>Arguments are validated against JSON Schema; dangerous keys, deep nesting, and oversized payloads are rejected.</li>
               <li>Fact text returned to a model is labelled untrusted so it is treated as evidence, not instructions.</li>
               <li><Code>npm run mcp:test</Code> runs the protocol and HTTP security checks.</li>
-              <li>Every 20 minutes the mesh posts a focus nudge and the MCP server notifies the harness; tool results also carry a focus reminder every 5 minutes; <Code>npm run agent:run</Code> can start harness turns with no human prompt.</li>
+              <li>Every 20 minutes the mesh posts a focus nudge and the MCP server notifies the harness; tool results also carry a focus reminder every 5 minutes; <Code>npm run agent:run</Code> can start harness turns with no human prompt; <Code>npm run harness:doctor</Code> shows the setup for opencode, Claude Code, Kilo Code, agy, and freebuff.</li>
               <li>Lifecycle loop: start → goal → plan together → shared intents → the elected leader assigns one per agent → exhaust → post facts or negative tests → a negative stops that intent and frees the agent → re-plan together with the facts → assign the next intents → repeat until a valid reproducible finding → plan again until the goal is met.</li>
             </ul>
           </div>
