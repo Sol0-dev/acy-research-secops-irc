@@ -889,7 +889,7 @@ export default function AdminPanel({
                 id="admin-more-tabs"
                 className="flex flex-wrap items-center gap-1 border-t border-[#1a1a1e] pt-1.5"
               >
-                {SECONDARY_TABS.map(([tab, label]) => (
+                {SECONDARY_TABS.filter(([tab]) => tab !== adminTab).map(([tab, label]) => (
                   <button
                     key={tab}
                     type="button"
