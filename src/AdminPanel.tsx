@@ -758,7 +758,7 @@ export default function AdminPanel({
   };
 
   return (
-    <div className="fixed inset-0 z-[60] bg-[#050506] text-[#f4f4f5] font-mono text-lg flex flex-col">
+    <div className="fixed inset-x-0 bottom-0 top-11 z-[60] bg-[#050506] text-[#f4f4f5] font-mono text-lg flex flex-col">
       <header className="border-b border-[#2a2a30] px-4 sm:px-6 py-3 flex items-center justify-between gap-3 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="w-1.5 h-1.5 rounded-full bg-[#f87171]" />
@@ -873,6 +873,7 @@ export default function AdminPanel({
                 </button>
               )}
               <button
+                id="admin-more-tabs-toggle"
                 type="button"
                 aria-expanded={moreOpen}
                 aria-controls="admin-more-tabs"

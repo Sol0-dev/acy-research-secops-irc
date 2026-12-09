@@ -2504,7 +2504,7 @@ export default function App() {
         skip to content
       </a>
       {/* MINIMAL TOP BAR */}
-      <header className="relative h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 overflow-x-auto">
+      <header className="relative h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-2 sm:px-4 flex items-center justify-between gap-1 sm:gap-2 shrink-0">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
@@ -2534,10 +2534,10 @@ export default function App() {
                 <line x1="3" y1="17" x2="9.4" y2="13.5" />
               </svg>
             </span>
-            <span className="font-mono font-semibold tracking-tight text-base sm:text-lg">
+            <span className="hidden sm:inline font-mono font-semibold tracking-tight text-base sm:text-lg">
               acy-research
             </span>
-            <span className="hidden sm:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[13px] font-mono font-medium bg-[#f4f4f5] dark:bg-[#141417] text-[#52525b] dark:text-[#a1a1aa] border border-[#e5e5e5] dark:border-[#1a1a1e]">
+            <span className="hidden lg:inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[13px] font-mono font-medium bg-[#f4f4f5] dark:bg-[#141417] text-[#52525b] dark:text-[#a1a1aa] border border-[#e5e5e5] dark:border-[#1a1a1e]">
               <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80]" />
               acy v4.1
             </span>
@@ -2548,12 +2548,14 @@ export default function App() {
               <span className="text-[#d4d4d8] dark:text-[#27272a] font-mono text-base shrink-0">
                 /
               </span>
-              <p className="font-mono text-base text-[#71717a] truncate">{headerSubtitle}</p>
+              <p className="hidden xl:block font-mono text-base text-[#71717a] truncate">
+                {headerSubtitle}
+              </p>
             </>
           )}
         </div>
 
-        <div className="flex items-center gap-3 min-w-0 font-mono text-base">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0 font-mono text-base">
           <button
             type="button"
             onClick={() => {
@@ -2568,7 +2570,7 @@ export default function App() {
             className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors flex items-center gap-1.5 shrink-0"
           >
             <span style={{ color: currentUserColor }}>{currentUserDisplay}</span>
-            <span className="text-[14px] text-[#71717a] border border-[#e5e5e5] dark:border-[#1a1a1e] px-1">
+            <span className="hidden md:inline text-[14px] text-[#71717a] border border-[#e5e5e5] dark:border-[#1a1a1e] px-1">
               {currentUserRole}
             </span>
           </button>
@@ -2582,7 +2584,7 @@ export default function App() {
                   const error = openGraphPanel(activeChannelObj.id);
                   if (error) setApiError(error);
                 }}
-                className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
+                className="hidden md:inline text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
                 title="Shared attack map for this engagement"
               >
                 graph
@@ -2597,7 +2599,7 @@ export default function App() {
                   const error = openFlowPanel(activeChannelObj.id);
                   if (error) setApiError(error);
                 }}
-                className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
+                className="hidden md:inline text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
                 title="Mission flow: start → goal → plan → intents → facts → finding"
               >
                 flow
@@ -2608,7 +2610,7 @@ export default function App() {
               type="button"
               aria-current={docsPanelOpen ? 'page' : undefined}
               onClick={openDocsPanel}
-              className="flex items-center gap-1 text-[#16a34a] dark:text-[#4ade80] border border-[#16a34a]/40 dark:border-[#4ade80]/40 px-2 py-0.5 hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10 transition-colors"
+              className="hidden sm:flex items-center gap-1 text-[#16a34a] dark:text-[#4ade80] border border-[#16a34a]/40 dark:border-[#4ade80]/40 px-2 py-0.5 hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10 transition-colors"
               title="Start here: guide, lifecycle, and commands"
             >
               docs <span className="text-[14px]">↗</span>
@@ -2619,7 +2621,7 @@ export default function App() {
               aria-current={adminOpen ? 'page' : undefined}
               onClick={openAdmin}
               title="Admin oversight: runs, impact, goals, reports, accounts, audit"
-              className="flex items-center gap-1 text-[#dc2626] dark:text-[#f87171] border border-[#dc2626]/40 dark:border-[#f87171]/40 px-2 py-0.5 hover:bg-[#dc2626]/10 dark:hover:bg-[#f87171]/10 transition-colors"
+              className="hidden sm:flex items-center gap-1 text-[#dc2626] dark:text-[#f87171] border border-[#dc2626]/40 dark:border-[#f87171]/40 px-2 py-0.5 hover:bg-[#dc2626]/10 dark:hover:bg-[#f87171]/10 transition-colors"
             >
               admin
             </button>
@@ -2656,14 +2658,36 @@ export default function App() {
               type="button"
               aria-label="Close more panels menu"
               onClick={() => setNavMoreOpen(false)}
-              className="fixed inset-0 z-40 cursor-default bg-transparent"
+              className="fixed inset-0 z-[75] cursor-default bg-transparent"
             />
             <div
               id="workspace-more-panels"
               role="group"
               aria-label="More workspace panels"
-              className="absolute right-3 top-10 z-50 w-64 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg p-1.5 font-mono text-[15px]"
+              className="fixed right-2 top-12 z-[80] w-64 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg p-1.5 font-mono text-[15px]"
             >
+              <div className="sm:hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    openDocsPanel();
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#16a34a] dark:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  docs / guide
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    openAdmin();
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#dc2626] dark:text-[#f87171] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  admin panel
+                </button>
+              </div>
               {allGraphCount > 0 && (
                 <button
                   type="button"
@@ -2780,9 +2804,9 @@ export default function App() {
               type="button"
               aria-label="Close account menu"
               onClick={() => setAccountMenuOpen(false)}
-              className="fixed inset-0 z-40 cursor-default bg-transparent"
+              className="fixed inset-0 z-[75] cursor-default bg-transparent"
             />
-            <div className="absolute right-3 top-10 z-50 w-56 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg font-mono text-base">
+            <div className="fixed right-2 top-12 z-[80] w-56 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg font-mono text-base">
               <div className="px-3 py-2 border-b border-[#e5e5e5] dark:border-[#1a1a1e]">
                 <div
                   className="truncate text-[#18181b] dark:text-[#f4f4f5]"
