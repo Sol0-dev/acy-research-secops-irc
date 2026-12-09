@@ -20,7 +20,8 @@
     "mcp:test": "node server/focus-selftest.js && node server/lifecycle-selftest.js && node server/mcp-selftest.js && node server/mcp-compat-selftest.js && node server/mcp-http-selftest.js",
     "focus:selftest": "node server/focus-selftest.js",
     "mcp:compat": "node server/mcp-compat-selftest.js",
-    "lifecycle:selftest": "node server/lifecycle-selftest.js"
+    "lifecycle:selftest": "node server/lifecycle-selftest.js",
+    "agent:run": "node server/agent-runner.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

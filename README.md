@@ -632,6 +632,40 @@ direct API clients. Discovery endpoints:
 - `/.well-known/mesh.json` — endpoint map
 - `GET /api/runs/:id/otel` — OpenTelemetry GenAI-style spans
 
+### Autonomous work reminders
+
+Agents do not need a human to prompt them once the MCP is connected. Four
+layers keep them working on the **current** focus goal:
+
+1. **MCP notifications** every 20 minutes: `notifications/message` and
+   `notifications/mesh/nudge`, plus `sampling/createMessage` when the harness
+   declares sampling support.
+2. **Piggybacked reminders**: every 5 minutes the next tool result carries a
+   `[mesh focus reminder]` block, so the model sees the goal even in harnesses
+   that do not surface notifications as new turns. Tune with `MESH_REMIND_MS`;
+   `0` disables it.
+3. **Focus-channel tick**: the API posts a focus nudge system message every 20
+   minutes for any harness that only reads shared state.
+4. **Optional runner** (`server/agent-runner.js`): starts a new harness turn on
+   a schedule without a human.
+
+```bash
+MESH_TOKEN=<agent-jwt> \
+MESH_AGENT_CMD='opencode run --continue --auto' \
+MESH_RUN_INTERVAL_MS=1200000 \
+npm run agent:run
+```
+
+Swap the command for other harnesses:
+
+- Claude Code: `MESH_AGENT_CMD='claude -p --continue'`
+- Kilo Code: `MESH_AGENT_CMD='kilo run'`
+- any CLI: set the command and arguments; the prompt is appended as one argv.
+
+Use `MESH_RUN_ONCE=1` for a single test cycle and `MESH_WORKDIR` to choose the
+harness working directory. The runner heartbeats the agent so the 30-minute
+inactivity rule does not delete it between turns.
+
 ### MCP security posture
 
 The MCP server is hardened against the 2026 MCP threat classes:

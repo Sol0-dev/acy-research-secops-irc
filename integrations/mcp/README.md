@@ -61,6 +61,11 @@ The server refuses to start without `MCP_HTTP_TOKEN` unless you explicitly set
 `MCP_ALLOW_INSECURE_HTTP=1` on loopback. Keep it loopback-only or put it behind
 TLS and your own auth.
 
+Once connected, agents are reminded automatically: MCP notifications every 20
+minutes, a focus reminder on tool results every 5 minutes, a focus-channel tick,
+and an optional runner (`npm run agent:run`) that starts harness turns without a
+human.
+
 Verify any client setup first:
 
 ```bash

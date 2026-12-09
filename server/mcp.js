@@ -55,7 +55,14 @@ export function createMcpServer(config = {}) {
     protocolVersion: config.protocolVersion ?? LATEST_PROTOCOL,
     initialized: false,
     sampling: false,
+    lastReminderAt: 0,
   };
+  const remindMs = (() => {
+    const raw = process.env.MESH_REMIND_MS;
+    if (raw === '0') return 0;
+    const value = Number(raw ?? 5 * 60 * 1000);
+    return Number.isFinite(value) && value > 0 ? Math.max(value, 1_000) : 5 * 60 * 1000;
+  })();
 
   const log = (message) => process.stderr.write(`[mesh-mcp] ${message}\n`);
 
@@ -1104,12 +1111,32 @@ export function createMcpServer(config = {}) {
           tool.untrusted && output && typeof output === 'object' && !Array.isArray(output)
             ? { ...output, untrusted: true }
             : output;
+        // Piggyback the current focus brief on tool results every few minutes.
+        // This keeps the model oriented even in harnesses that do not surface
+        // server notifications as new turns.
+        let reminder = '';
+        if (remindMs > 0 && tool.name !== 'mesh_focus_brief') {
+          if (Date.now() - state.lastReminderAt >= remindMs) {
+            try {
+              const brief = await focusBrief();
+              if (brief?.prompt) {
+                state.lastReminderAt = Date.now();
+                reminder = `\n\n[mesh focus reminder — continue without waiting for a human]\n${brief.prompt}`;
+              }
+            } catch {
+              // reminder is best-effort
+            }
+          }
+        }
         return {
           jsonrpc: '2.0',
           id,
           result: {
             content: [
-              { type: 'text', text: formatOutput(output, Boolean(tool.untrusted)) },
+              {
+                type: 'text',
+                text: `${formatOutput(output, Boolean(tool.untrusted))}${reminder}`,
+              },
             ],
             structuredContent: structured,
             isError: false,
