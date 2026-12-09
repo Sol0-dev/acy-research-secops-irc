@@ -45,13 +45,13 @@ export function focusBrief(state, tasks = []) {
     : 'elect a leader: every agent votes for one teammate, then plan together';
   if (leader && flow.plans > 0 && flow.intents === 0) {
     stage = 'turn the plan into shared intents, then let the leader assign one per agent';
-  } else if (flow.unassignedIntents > 0) {
+  } else if (leader && flow.unassignedIntents > 0) {
     stage = `leader: assign ${flow.unassignedIntents} unassigned intent(s), one agent each`;
-  } else if (flow.openIntents > 0) {
+  } else if (leader && flow.openIntents > 0) {
     stage = `work: ${flow.openIntents} open intent(s) - exhaust each; negative test stops the intent, positive facts mean dig deeper`;
-  } else if (flow.intents > 0 && flow.findings === 0) {
+  } else if (leader && flow.intents > 0 && flow.findings === 0) {
     stage = 're-plan together with the new facts, then the leader assigns the next intents';
-  } else if (flow.findings > 0) {
+  } else if (leader && flow.findings > 0) {
     stage = 'finding recorded: plan again and continue until the goal is met';
   }
 
