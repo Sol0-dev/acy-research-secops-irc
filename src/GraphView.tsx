@@ -593,10 +593,11 @@ export default function GraphView({
     const pad = 72;
     const spanX = Math.max(maxX - minX + RADIUS * 2, 240);
     const spanY = Math.max(maxY - minY + RADIUS * 2, 200);
+    const fitFloor = viewNodes.length > 120 ? 0.12 : 0.55;
     const k = Math.min(
       1,
       Math.max(
-        0.55,
+        fitFloor,
         Math.min((size.width - pad * 2) / spanX, (size.height - pad * 2) / spanY)
       )
     );
@@ -829,9 +830,10 @@ export default function GraphView({
     const pad = 72;
     const spanX = Math.max(maxX - minX + RADIUS * 2, 240);
     const spanY = Math.max(maxY - minY + RADIUS * 2, 200);
+    const fitFloor = viewNodes.length > 120 ? 0.12 : 0.55;
     const k = Math.min(
       1,
-      Math.max(0.55, Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY))
+      Math.max(fitFloor, Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY))
     );
     const centerY = (minY + maxY) / 2;
     setViewport({ x: pad - minX * k, y: height / 2 - centerY * k, k });
@@ -1095,7 +1097,7 @@ export default function GraphView({
                     strokeLinejoin="round"
                   />
                 </g>
-                {(viewport.k >= 0.5 || selected || highlighted) && (
+                {((viewNodes.length <= 120 && viewport.k >= 0.5) || selected || highlighted) && (
                   <text
                     y={RADIUS + 15}
                     textAnchor="middle"

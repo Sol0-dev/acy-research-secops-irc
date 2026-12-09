@@ -9,6 +9,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { api } from './lib/api';
 import GraphView from './GraphView';
+import NodeInspector from './NodeInspector';
 import Countdown from './Countdown';
 import AdminPagesEditor from './AdminPagesEditor';
 import AdminRunsPanel from './AdminRunsPanel';
@@ -442,6 +443,28 @@ export default function AdminPanel({
   const mergedNode = selectedGraph
     ? mergedNodes.find((node) => node.id === selectedGraph.nodeId) ?? null
     : null;
+  const selectedAdminNode =
+    selectedGraph && adminGraph
+      ? adminGraph.nodes.find((node) => node.id === selectedGraph.nodeId) ?? null
+      : null;
+  const adminGraphRelations =
+    selectedAdminNode && adminGraph
+      ? adminGraph.edges
+          .filter(
+            (edge) =>
+              edge.from === selectedAdminNode.id || edge.to === selectedAdminNode.id
+          )
+          .map((edge) => {
+            const out = edge.from === selectedAdminNode.id;
+            const other = adminGraph.nodes.find(
+              (node) => node.id === (out ? edge.to : edge.from)
+            );
+            return other
+              ? { direction: out ? ('out' as const) : ('in' as const), label: edge.label, node: other }
+              : null;
+          })
+          .filter((item): item is NonNullable<typeof item> => Boolean(item))
+      : [];
 
   const knowledgeQuery = knowledgeSearch.trim().toLowerCase();
   const knowledgeMatches = mergedNodes.filter((node) => {
@@ -505,11 +528,15 @@ export default function AdminPanel({
           const other = mergedNodes.find(
             (node) => node.id === (out ? edge.to : edge.from)
           );
-          return {
-            key: edge.id,
-            text: `${out ? '->' : '<-'}${edge.label ? ` [${edge.label}]` : ''} ${other?.label ?? '?'}`,
-          };
+          return other
+            ? {
+                direction: out ? ('out' as const) : ('in' as const),
+                label: edge.label,
+                node: other,
+              }
+            : null;
         })
+        .filter((item): item is NonNullable<typeof item> => Boolean(item))
     : [];
 
   const runToolRequest = (
@@ -1306,17 +1333,35 @@ export default function AdminPanel({
                     </button>
                   </div>
                 </div>
-                <div className="h-[60vh] min-h-[420px] border border-[#2a2a30] overflow-hidden bg-[#050506]">
-                  <GraphView
-                    nodes={adminGraph.nodes}
-                    edges={adminGraph.edges}
-                    isDark
-                    selectedNodeId={selectedGraph?.nodeId ?? null}
-                    highlightedNodeIds={adminGraphMatches}
-                    onSelectNode={(nodeId) =>
-                      setSelectedGraph({ channelId: adminGraph.channelId, nodeId })
-                    }
-                  />
+                <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_360px] gap-2">
+                  <div className="h-[60vh] min-h-[420px] border border-[#2a2a30] overflow-hidden bg-[#050506]">
+                    <GraphView
+                      nodes={adminGraph.nodes}
+                      edges={adminGraph.edges}
+                      isDark
+                      selectedNodeId={selectedGraph?.nodeId ?? null}
+                      highlightedNodeIds={adminGraphMatches}
+                      onSelectNode={(nodeId) =>
+                        setSelectedGraph({ channelId: adminGraph.channelId, nodeId })
+                      }
+                    />
+                  </div>
+                  <aside
+                    aria-label="Selected node inspector"
+                    className="border border-[#2a2a30] bg-[#09090b] p-3 overflow-y-auto max-h-[60vh] min-h-[240px]"
+                  >
+                    <div className="mb-2 text-[13px] uppercase tracking-wider text-[#71717a]">
+                      node intel
+                    </div>
+                    <NodeInspector
+                      node={selectedAdminNode}
+                      channelId={adminGraph.channelId}
+                      relations={adminGraphRelations}
+                      onSelectRelation={(nodeId) =>
+                        setSelectedGraph({ channelId: adminGraph.channelId, nodeId })
+                      }
+                    />
+                  </aside>
                 </div>
                 <div className="border-t border-[#2a2a30] pt-2 space-y-1">
                   <div className="text-[14px] uppercase tracking-wider text-[#71717a]">
@@ -1515,123 +1560,20 @@ export default function AdminPanel({
                         )}
                       </div>
                     )}
-                    {!mergedNode ? (
-                      <div className="text-[#52525b]">
-                        click a node to read its technique knowledge, commands, scripts,
-                        requests, responses, and relations across every target.
-                      </div>
-                    ) : (
-                      <div className="space-y-2">
-                        <div className="text-[13px] text-[#71717a]">
-                          {targetByNode.get(mergedNode.id) ?? '?'}
-                        </div>
-                        <div className="text-[#f4f4f5]">
-                          [{mergedNode.kind}] {mergedNode.label}
-                        </div>
-                        {mergedNode.intel?.phase && (
-                          <div className="text-[#4ade80]">phase: {mergedNode.intel.phase}</div>
-                        )}
-                        {mergedNode.intel?.technique && (
-                          <div className="whitespace-pre-wrap text-[#d4d4d8]">
-                            technique: {mergedNode.intel.technique}
-                          </div>
-                        )}
-                        {mergedNode.notes && (
-                          <div className="whitespace-pre-wrap text-[#a1a1aa]">
-                            {mergedNode.notes}
-                          </div>
-                        )}
-                        {mergedNode.intel?.commands && (
-                          <div>
-                            <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
-                              commands
-                            </div>
-                            <pre className="p-2 border border-[#2a2a30] bg-[#050506] overflow-x-auto whitespace-pre-wrap max-h-64">
-                              {mergedNode.intel.commands}
-                            </pre>
-                          </div>
-                        )}
-                        {mergedNode.intel?.scripts && (
-                          <div>
-                            <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
-                              scripts
-                            </div>
-                            <pre className="p-2 border border-[#2a2a30] bg-[#050506] overflow-x-auto whitespace-pre-wrap max-h-64">
-                              {mergedNode.intel.scripts}
-                            </pre>
-                          </div>
-                        )}
-                        {mergedNode.intel?.request && (
-                          <div>
-                            <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
-                              request
-                            </div>
-                            <pre className="p-2 border border-[#2a2a30] bg-[#050506] overflow-x-auto whitespace-pre-wrap max-h-64">
-                              {mergedNode.intel.request}
-                            </pre>
-                          </div>
-                        )}
-                        {mergedNode.intel?.response && (
-                          <div>
-                            <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
-                              response
-                            </div>
-                            <pre className="p-2 border border-[#2a2a30] bg-[#050506] overflow-x-auto whitespace-pre-wrap max-h-64">
-                              {mergedNode.intel.response}
-                            </pre>
-                          </div>
-                        )}
-                        {mergedNode.intel?.chain && (
-                          <div className="whitespace-pre-wrap text-[#a1a1aa]">
-                            chain: {mergedNode.intel.chain}
-                          </div>
-                        )}
-                        {mergedNode.intel?.lessons && (
-                          <div className="whitespace-pre-wrap text-[#a1a1aa]">
-                            lessons: {mergedNode.intel.lessons}
-                          </div>
-                        )}
-                        {mergedNode.intel?.template && (
-                          <div>
-                            <div className="text-[13px] uppercase tracking-wider text-[#71717a]">
-                              template
-                            </div>
-                            <pre className="p-2 border border-[#2a2a30] bg-[#050506] overflow-x-auto whitespace-pre-wrap max-h-64">
-                              {mergedNode.intel.template}
-                            </pre>
-                          </div>
-                        )}
-                        {mergedNode.intel?.references && (
-                          <div className="whitespace-pre-wrap text-[#a1a1aa]">
-                            references: {mergedNode.intel.references}
-                          </div>
-                        )}
-                        {mergedNode.intel?.tags && mergedNode.intel.tags.length > 0 && (
-                          <div className="flex flex-wrap gap-1">
-                            {mergedNode.intel.tags.map((tag) => (
-                              <span
-                                key={tag}
-                                className="px-1.5 py-0.5 border border-[#2a2a30] text-[13px] text-[#71717a]"
-                              >
-                                {tag}
-                              </span>
-                            ))}
-                          </div>
-                        )}
-                        <div className="border-t border-[#2a2a30] pt-1.5 text-[13px] text-[#71717a]">
-                          relations:
-                          {mergedRelations.length === 0
-                            ? ' none'
-                            : ` ${mergedRelations.map((relation) => relation.text).join(' | ')}`}
-                        </div>
-                        <div className="text-[13px] text-[#71717a]">
-                          by {mergedNode.createdBy} - {mergedNode.time}
-                          {mergedNode.updatedBy
-                            ? ` - refined by ${mergedNode.updatedBy} at ${mergedNode.updatedTime}`
-                            : ''}
-                        </div>
-                      </div>
-                    )}
+                    <NodeInspector
+                      node={mergedNode}
+                      channelId={
+                        mergedNode ? targetByNode.get(mergedNode.id) : undefined
+                      }
+                      relations={mergedRelations}
+                      onSelectRelation={(nodeId) =>
+                        setSelectedGraph({
+                          channelId: targetByNode.get(nodeId) ?? '',
+                          nodeId,
+                        })
+                      }
+                      emptyHint="click a node to see who created it and read its technique knowledge, commands, scripts, requests, responses, and relations across every target."
+                    />
                   </aside>
                 </div>
               </div>
