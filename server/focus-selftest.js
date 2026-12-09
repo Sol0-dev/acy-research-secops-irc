@@ -42,6 +42,7 @@ const flowState = {
       nodes: [
         { id: 's', kind: 'start', state: 'origin' },
         { id: 'g', kind: 'goal', state: 'open' },
+        { id: 'p1', kind: 'plan', state: 'active' },
         { id: 'i1', kind: 'intent', state: 'open' },
         { id: 'i2', kind: 'intent', state: 'running', assignee: 'kilo' },
         { id: 'f1', kind: 'fact', state: 'confirmed' },

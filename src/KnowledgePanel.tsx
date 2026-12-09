@@ -25,6 +25,7 @@ const KINDS: GraphNodeKind[] = [
   'identity',
   'start',
   'goal',
+  'plan',
   'intent',
   'hint',
   'hypothesis',

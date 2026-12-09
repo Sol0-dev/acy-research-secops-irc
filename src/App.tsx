@@ -87,6 +87,7 @@ const GRAPH_KIND_ORDER: GraphNodeKind[] = [
   'identity',
   'start',
   'goal',
+  'plan',
   'intent',
   'hint',
   'hypothesis',

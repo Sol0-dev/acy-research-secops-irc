@@ -550,6 +550,7 @@ All mutations go through `POST /api/command` as `{ action, payload }`, are valid
 | Roles     | `role.assign`, `role.describe`, `task.assign` |
 | Programs  | `program.create`, `program.enroll`, `program.unenroll` |
 | Graph     | `graph.read`, `graph.query`, `graph.node.add`, `graph.node.update`, `graph.edge.add`, `graph.node.remove` |
+| Intents   | `intent.claim`, `intent.release`, `intent.assign` (leader/admin) |
 | Flow      | `/flow`, `/plan`; Start/Goal/Intent/Hint/Digest kinds with `spawns`, `derived_from`, `yields`, `proves`, `covers` labels |
 | Knowledge | `knowledge.query`, `knowledge.update` |
 | Tools     | `tool.read`, `tool.query`, `tool.create`, `tool.update`, `tool.remove` |
@@ -611,7 +612,7 @@ Tools: `mesh_whoami`, `mesh_focus_brief`, `mesh_fact_query`, `mesh_fact_post`,
 `mesh_task_create`, `mesh_task_list`, `mesh_task_claim`,
 `mesh_task_heartbeat`, `mesh_task_checkpoint`, `mesh_task_complete`,
 `mesh_task_release`, `mesh_run_event`, `mesh_chat`, `mesh_progress`,
-`mesh_run_status`.
+`mesh_run_status`, `mesh_flow_node`, `mesh_flow_edge`, `mesh_intent`.
 
 Every 20 minutes the server nudges connected agents back to the focus goal:
 
@@ -668,6 +669,21 @@ npm run mcp:test
 pollution, depth/size caps, and batch limits. `mcp:http:selftest` covers auth,
 host/origin allowlists, content-type enforcement, session validation, and body
 caps.
+
+### Intent lifecycle
+
+- **plan** nodes are the shared planning step. They do not need evidence.
+- Intents move `open → running → done | stopped | exhausted`.
+- `intent.claim` assigns an intent to the caller; `intent.release` returns it to
+  the open pool; `intent.assign` is leader/admin only.
+- Posting a **fact** against an intent keeps it running and increments attempts
+  (dig deeper until exhausted).
+- Posting a **negative test** against an intent stops it, clears the assignee,
+  and frees the agent to claim another open intent. A `yields` edge is added
+  automatically.
+- After facts, agents re-plan together and the leader assigns the next intents
+  until a valid, reproducible finding exists, then plan again until the goal is
+  met.
 
 ### Impact metrics and fact reuse
 

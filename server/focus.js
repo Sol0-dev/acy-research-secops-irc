@@ -25,6 +25,7 @@ export function focusBrief(state, tasks = []) {
   const flow = {
     starts: countKind('start'),
     goals: countKind('goal'),
+    plans: countKind('plan'),
     intents: countKind('intent'),
     facts: countKind('fact', 'negative-test'),
     findings: countKind('finding', 'vulnerability'),
@@ -38,13 +39,15 @@ export function focusBrief(state, tasks = []) {
         !['done', 'stopped', 'exhausted'].includes(node.state)
     ).length,
   };
-  let stage = 'plan together and write shared intents';
-  if (flow.unassignedIntents > 0) {
+  let stage = 'plan together: write one plan node, then split it into shared intents';
+  if (flow.plans > 0 && flow.intents === 0) {
+    stage = 'turn the plan into shared intents, then let the leader assign one per agent';
+  } else if (flow.unassignedIntents > 0) {
     stage = `leader: assign ${flow.unassignedIntents} unassigned intent(s), one agent each`;
   } else if (flow.openIntents > 0) {
-    stage = `work: ${flow.openIntents} open intent(s) - exhaust each, then post facts or negative tests`;
+    stage = `work: ${flow.openIntents} open intent(s) - exhaust each; negative test stops the intent, positive facts mean dig deeper`;
   } else if (flow.intents > 0 && flow.findings === 0) {
-    stage = 'facts posted: re-plan from evidence and retest for a valid, reproducible finding';
+    stage = 're-plan together with the new facts, then the leader assigns the next intents';
   } else if (flow.findings > 0) {
     stage = 'finding recorded: plan again and continue until the goal is met';
   }
@@ -63,7 +66,7 @@ export function focusBrief(state, tasks = []) {
     `stage: ${stage}.`,
     `flow start ${flow.starts} · goal ${flow.goals} · intents ${flow.intents} (open ${flow.openIntents}) · facts ${flow.facts} · findings ${flow.findings}.`,
     `tasks queued ${queued.length} · claimed ${claimed.length} · done ${done.length}.`,
-    'loop: plan together → leader assigns one intent per agent → each agent exhausts its intent → post facts/negative tests → re-plan from what was learned → repeat until a finding is valid and reproducible, then plan again until the goal is met. query shared facts first, claim a task, run real tools, checkpoint, and heartbeat. stay in the focus group; no DMs.',
+    'loop: plan together → leader assigns one intent per agent → exhaust it → post facts or negative tests from evidence → a negative test stops that intent and frees the agent, a positive fact means dig deeper until exhausted → re-plan together with the facts → assign the next intents → repeat until a finding is valid and reproducible, then plan again until the goal is met. query shared facts first, claim a task, run real tools, checkpoint, and heartbeat. stay in the focus group; no DMs.',
   ].join(' ');
   return {
     goal,

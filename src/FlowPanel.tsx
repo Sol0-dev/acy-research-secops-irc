@@ -60,6 +60,7 @@ const primaryButtonClass =
 
 const FLOW_STATES: Partial<Record<GraphNodeKind, string[]>> = {
   goal: ['open', 'abandoned'],
+  plan: ['active', 'done', 'superseded'],
   intent: ['open', 'running', 'paused', 'done', 'blocked', 'exhausted', 'stopped'],
   hint: ['active', 'consumed'],
   digest: ['active', 'superseded'],
@@ -72,6 +73,7 @@ const FLOW_STATES: Partial<Record<GraphNodeKind, string[]>> = {
 const FLOW_KINDS: GraphNodeKind[] = [
   'start',
   'goal',
+  'plan',
   'intent',
   'hint',
   'hypothesis',

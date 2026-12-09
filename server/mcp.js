@@ -356,6 +356,10 @@ export function createMcpServer(config = {}) {
           lessons: { type: 'string' },
           tags: { type: 'array', items: { type: 'string' } },
           notes: { type: 'string' },
+          intent_id: {
+            type: 'string',
+            description: 'intent this evidence belongs to; a negative test stops it',
+          },
         },
         required: ['claim'],
         additionalProperties: false,
@@ -380,6 +384,7 @@ export function createMcpServer(config = {}) {
           kind: args.kind ?? 'fact',
           notes: args.notes,
           intel,
+          intentId: args.intent_id,
         });
         const node = result?.result?.node;
         await ledger({
@@ -415,7 +420,7 @@ export function createMcpServer(config = {}) {
         properties: {
           kind: {
             type: 'string',
-            enum: ['start', 'goal', 'intent', 'hint', 'digest', 'hypothesis'],
+            enum: ['start', 'goal', 'plan', 'intent', 'hint', 'digest', 'hypothesis'],
           },
           label: { type: 'string' },
           channel: { type: 'string' },
@@ -498,6 +503,53 @@ export function createMcpServer(config = {}) {
         return {
           edge_id: edgeId,
           duplicate: Boolean(result?.result?.duplicate),
+          channel,
+        };
+      },
+    },
+    {
+      name: 'mesh_intent',
+      title: 'Claim, release, or assign an intent',
+      description:
+        'Work the intent pool: claim an open intent, release it back, or let the leader/admin assign one to another agent. A negative test stops the intent automatically; claim another open intent.',
+      annotations: { readOnlyHint: false, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['claim', 'release', 'assign'] },
+          intent_id: { type: 'string' },
+          assignee: { type: 'string', description: 'required for assign' },
+          channel: { type: 'string' },
+        },
+        required: ['action', 'intent_id'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        const channel = args.channel || (await ensureChannel({ requireEngagement: true }));
+        const action =
+          args.action === 'claim'
+            ? 'intent.claim'
+            : args.action === 'release'
+              ? 'intent.release'
+              : 'intent.assign';
+        const result = await command(action, {
+          channelId: channel,
+          intentId: args.intent_id,
+          assignee: args.assignee,
+        });
+        const node = result?.result?.node;
+        await ledger({
+          kind: 'reason',
+          status: 'ok',
+          reasoning: {
+            summary: `${args.action} intent ${args.intent_id}${args.assignee ? ` → @${args.assignee}` : ''}`,
+          },
+          data: { flow: { intent_id: args.intent_id, action: args.action, assignee: args.assignee, state: node?.state, channel } },
+        });
+        return {
+          intent_id: args.intent_id,
+          state: node?.state ?? null,
+          assignee: node?.assignee ?? null,
           channel,
         };
       },
@@ -906,7 +958,7 @@ export function createMcpServer(config = {}) {
           capabilities: { tools: { listChanged: false } },
           serverInfo: SERVER_INFO,
           instructions:
-            'Shared blackboard for cooperating agents. Lifecycle: start → goal → plan together → shared intents → leader assigns one intent per agent → agents exhaust intents → publish facts and negative tests → re-plan from evidence → repeat until a finding is valid and reproducible, then plan again until the goal is met. Query facts before working, claim a task lease, heartbeat, checkpoint often, and publish evidence-backed facts. No direct messages.',
+            'Shared blackboard for cooperating agents. Lifecycle: start → goal → plan together → shared intents → leader assigns one intent per agent → exhaust each intent → publish facts or negative tests from evidence → a negative test stops that intent and frees the agent (others claim open intents); a positive fact means dig deeper until exhausted → re-plan together with the facts → assign the next intents → repeat until a finding is valid and reproducible, then plan again until the goal is met. Query facts before working, claim a task lease, heartbeat, checkpoint often, and publish evidence-backed facts. No direct messages.',
         },
       };
     }

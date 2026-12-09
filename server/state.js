@@ -71,6 +71,7 @@ export const GRAPH_KINDS = [
   'identity',
   'start',
   'goal',
+  'plan',
   'intent',
   'hint',
   'hypothesis',
@@ -86,6 +87,7 @@ export const GRAPH_KINDS = [
 const FLOW_NODE_STATES = {
   start: ['origin'],
   goal: ['open', 'met', 'abandoned'],
+  plan: ['active', 'done', 'superseded'],
   intent: ['open', 'running', 'paused', 'done', 'blocked', 'exhausted', 'stopped'],
   hint: ['active', 'consumed'],
   fact: ['confirmed', 'dismissed', 'origin'],
@@ -296,6 +298,7 @@ function limitText(value, _max, _field) {
 const FLOW_META_KINDS = new Set([
   'start',
   'goal',
+  'plan',
   'intent',
   'hint',
   'digest',
@@ -2757,6 +2760,106 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       };
     }
 
+    case 'intent.claim': {
+      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      const contributor = normalizeHandle(actor);
+      requireAgent(state, contributor);
+      requireEnrolled(state, contributor, channel);
+      assertDuelWriteAccess(state, channel, contributor);
+      assertFocusWork(state, channel, contributor);
+      const graph = state.graphs[channel.id];
+      const node = graph?.nodes.find(
+        (item) => item.id === String(payload.intentId ?? '')
+      );
+      if (!graph || !node) throw new ApiError(404, 'intent not found');
+      if (node.kind !== 'intent') throw new ApiError(400, 'node is not an intent');
+      if (['done', 'stopped', 'exhausted'].includes(node.state)) {
+        throw new ApiError(409, `intent is ${node.state} - claim another open intent`);
+      }
+      if (node.assignee && node.assignee !== contributor && contributor !== 'admin') {
+        throw new ApiError(409, `intent is assigned to @${node.assignee}`);
+      }
+      node.assignee = contributor;
+      node.state = 'running';
+      node.claimedAt = new Date().toISOString();
+      node.updatedBy = contributor;
+      node.updatedTime = nowHHMM();
+      node.knowledge = createKnowledgeCopy(node);
+      appendChannelMessage(state, channel.id, {
+        type: 'sys',
+        time: nowHHMM(),
+        text: `${formatNick(contributor, state.agents[contributor]?.role)} claimed intent \`${node.label}\``,
+      });
+      appendProgressEntry(state, channel.id, {
+        author: contributor,
+        status: 'working',
+        kind: 'progress',
+        text: `claimed intent \`${node.label}\` - exhaust it, then post facts or a negative test`,
+      });
+      return { result: { node } };
+    }
+
+    case 'intent.release': {
+      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      const contributor = normalizeHandle(actor);
+      requireAgent(state, contributor);
+      requireEnrolled(state, contributor, channel);
+      const graph = state.graphs[channel.id];
+      const node = graph?.nodes.find(
+        (item) => item.id === String(payload.intentId ?? '')
+      );
+      if (!graph || !node) throw new ApiError(404, 'intent not found');
+      if (node.kind !== 'intent') throw new ApiError(400, 'node is not an intent');
+      if (node.assignee !== contributor && contributor !== 'admin') {
+        throw new ApiError(403, 'only the assignee or admin can release this intent');
+      }
+      node.assignee = undefined;
+      node.state = 'open';
+      node.updatedBy = contributor;
+      node.updatedTime = nowHHMM();
+      node.knowledge = createKnowledgeCopy(node);
+      appendChannelMessage(state, channel.id, {
+        type: 'sys',
+        time: nowHHMM(),
+        text: `${formatNick(contributor, state.agents[contributor]?.role)} released intent \`${node.label}\` back to the open pool`,
+      });
+      return { result: { node } };
+    }
+
+    case 'intent.assign': {
+      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      const contributor = normalizeHandle(actor);
+      requireAgent(state, contributor);
+      requireEnrolled(state, contributor, channel);
+      assertFocusWork(state, channel, contributor);
+      const role = state.agents[contributor]?.role;
+      if (contributor !== 'admin' && role !== 'leader') {
+        throw new ApiError(403, 'only the leader or admin assigns intents');
+      }
+      const graph = state.graphs[channel.id];
+      const node = graph?.nodes.find(
+        (item) => item.id === String(payload.intentId ?? '')
+      );
+      if (!graph || !node) throw new ApiError(404, 'intent not found');
+      if (node.kind !== 'intent') throw new ApiError(400, 'node is not an intent');
+      const assignee = normalizeNodeAssignee(state, payload.assignee);
+      if (!assignee) throw new ApiError(400, 'assignee is required');
+      if (!state.agents[assignee]?.programs?.includes(channel.id)) {
+        throw new ApiError(409, `@${assignee} is not enrolled in ${channel.id}`);
+      }
+      node.assignee = assignee;
+      if (!['done', 'stopped', 'exhausted'].includes(node.state)) node.state = 'open';
+      node.updatedBy = contributor;
+      node.updatedTime = nowHHMM();
+      node.knowledge = createKnowledgeCopy(node);
+      appendChannelMessage(state, channel.id, {
+        type: 'sys',
+        time: nowHHMM(),
+        text: `@${assignee} assigned intent \`${node.label}\` by ${formatNick(contributor, role)}`,
+      });
+      return { result: { node } };
+    }
+
     case 'graph.node.add': {
       const channel = requireEngagement(state, String(payload.channelId ?? ''));
       const label = limitText(payload.label, 200, 'node label').trim();
@@ -2795,6 +2898,60 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       };
       node.knowledge = createKnowledgeCopy(node);
       graph.nodes.push(node);
+
+      // Evidence posted against an intent drives the lifecycle:
+      // - fact: keep the intent running and count the attempt (dig deeper)
+      // - negative-test: stop the intent and free the agent; others claim the
+      //   remaining open intents.
+      const intentRef = payload.intentId
+        ? graph.nodes.find((item) => item.id === String(payload.intentId))
+        : null;
+      if (payload.intentId && !intentRef) {
+        throw new ApiError(404, 'intent not found in this graph');
+      }
+      if (intentRef) {
+        if (intentRef.kind !== 'intent') {
+          throw new ApiError(400, 'intentId must reference an intent node');
+        }
+        if (intentRef.id === node.id) {
+          throw new ApiError(400, 'an intent cannot be evidence for itself');
+        }
+        const linked = graph.edges.some(
+          (edge) =>
+            edge.from === intentRef.id &&
+            edge.to === node.id &&
+            (edge.label || '').toLowerCase() === 'yields'
+        );
+        if (!linked) {
+          graph.edges.push({
+            id: makeId('ge'),
+            from: intentRef.id,
+            to: node.id,
+            label: 'yields',
+            createdBy: contributor,
+            time: nowHHMM(),
+          });
+        }
+        if (kind === 'negative-test') {
+          intentRef.state = 'stopped';
+          intentRef.stopReason = `negative test: ${label}`;
+          intentRef.assignee = undefined;
+          appendChannelMessage(state, channel.id, {
+            type: 'sys',
+            time: nowHHMM(),
+            text: `intent \`${intentRef.label}\` stopped by a negative test; open intents are claimable`,
+          });
+        } else if (kind === 'fact' || kind === 'finding') {
+          if (!['done', 'stopped', 'exhausted'].includes(intentRef.state)) {
+            intentRef.state = 'running';
+          }
+          intentRef.attempts = (intentRef.attempts ?? 0) + 1;
+        }
+        intentRef.updatedBy = contributor;
+        intentRef.updatedTime = nowHHMM();
+        intentRef.knowledge = createKnowledgeCopy(intentRef);
+      }
+
       appendChannelMessage(state, channel.id, {
         type: 'sys',
         time: nowHHMM(),
