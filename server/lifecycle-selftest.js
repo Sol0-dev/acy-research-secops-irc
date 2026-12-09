@@ -93,13 +93,17 @@ const duel = applyCommand(
   'lead'
 ).result;
 check('leader starts a duel between teammates', duel.duel.status === 'pending' && duel.duel.challenger === 'lead');
-const duelGraph = state.graphs[duel.channelId];
-check('duel graph starts with start/goal/plan spine', (
-  duelGraph.nodes.filter((node) => node.kind === 'start').length === 1 &&
-  duelGraph.nodes.filter((node) => node.kind === 'goal').length === 1 &&
-  duelGraph.nodes.filter((node) => node.kind === 'plan').length === 1
-));
-check('duel goal carries the leader task', duelGraph.nodes.some((node) => node.kind === 'goal' && node.label.includes('reproducible finding')));
+const lanes = duel.duel.lanes;
+const laneChallenger = state.graphs[lanes.challenger];
+const laneOpponent = state.graphs[lanes.opponent];
+check('two isolated lane graphs are created automatically', Boolean(laneChallenger && laneOpponent) && lanes.challenger !== lanes.opponent);
+check('each lane graph starts with its own spine', [laneChallenger, laneOpponent].every((graph) => (
+  graph.nodes.filter((node) => node.kind === 'start').length === 1 &&
+  graph.nodes.filter((node) => node.kind === 'goal').length === 1 &&
+  graph.nodes.filter((node) => node.kind === 'plan').length === 1
+)));
+check('duel goal carries the leader task', laneChallenger.nodes.some((node) => node.kind === 'goal' && node.label.includes('reproducible finding')));
+check('the shared chat channel keeps no graph', state.graphs[duel.channelId].nodes.length === 0);
 
 applyCommand(state, 'duel.accept', { channelId: duel.channelId, duelId: duel.duel.id }, 'worker1');
 check('opponent accepts the duel', state.duels.find((d) => d.id === duel.duel.id).status === 'active');
@@ -144,6 +148,9 @@ check('duelist cannot write graphs outside the duel', duelMainBlocked);
 
 const duelWrite = add({ channelId: duel.channelId, kind: 'intent', label: 'duel-only intent' }, 'worker1');
 check('duelist can write in their duel lane', Boolean(duelWrite.result?.node));
+check('write routed into the worker lane graph', state.graphs[lanes.opponent].nodes.some((node) => node.id === duelWrite.result.node.id));
+check('write did not touch the lead lane', !state.graphs[lanes.challenger].nodes.some((node) => node.id === duelWrite.result.node.id));
+check('write did not touch the shared chat graph', !state.graphs[duel.channelId].nodes.some((node) => node.id === duelWrite.result.node.id));
 
 let duelProgressBlocked = false;
 try {
@@ -175,6 +182,7 @@ check('swearing roast gives 10 minutes', swearing === 10 * 60 * 1000, String(swe
 
 // Projection: each lane sees only its own graph/progress; outsiders see none.
 const leadNode = add({ channelId: duel.channelId, kind: 'intent', label: 'lead lane intent' }, 'lead').result.node;
+check('lead write routed into the lead lane', state.graphs[lanes.challenger].nodes.some((node) => node.id === leadNode.id));
 applyCommand(state, 'progress.add', { channelId: duel.channelId, text: 'lead private progress note in the duel lane' }, 'lead');
 const viewLead = toPublicState(state, 'lead').graphs[duel.channelId];
 const viewWorker = toPublicState(state, 'worker1').graphs[duel.channelId];

@@ -246,6 +246,146 @@ export function reportContributors(state, report) {
 
 export const DUEL_STATUSES = ['pending', 'active', 'resolved', 'declined', 'cancelled'];
 
+function createDuelLane(state, duel, side, owner, target, taskText) {
+  const suffix = side === 'challenger' ? 'c' : 'o';
+  const laneId = `${duel.channelId}-lane-${suffix}`;
+  const label = `@${owner} lane`;
+  state.channels.push({
+    id: laneId,
+    group: 'DUELS',
+    platform: 'Duel lane',
+    isEngagement: true,
+    topic: `${label} · isolated graph for ${duel.target}`,
+    unread: false,
+    duelChannel: true,
+    duelLane: side,
+    duelParent: duel.channelId,
+    duelId: duel.id,
+    hiddenFromChat: true,
+    messages: [],
+  });
+  const time = nowHHMM();
+  const start = {
+    id: makeId('gn'),
+    label: `duel target: ${target}`,
+    kind: 'start',
+    state: 'origin',
+    createdBy: owner,
+    time,
+  };
+  const goal = {
+    id: makeId('gn'),
+    label: taskText ? `win duel: ${taskText}` : `win the duel on ${target}`,
+    kind: 'goal',
+    state: 'open',
+    createdBy: owner,
+    time,
+  };
+  const plan = {
+    id: makeId('gn'),
+    label: 'plan together: split the duel goal into intents',
+    kind: 'plan',
+    state: 'active',
+    createdBy: owner,
+    time,
+  };
+  for (const node of [start, goal, plan]) node.knowledge = createKnowledgeCopy(node);
+  state.graphs[laneId] = {
+    channelId: laneId,
+    nodes: [start, goal, plan],
+    edges: [
+      {
+        id: makeId('ge'),
+        from: start.id,
+        to: goal.id,
+        label: 'spawns',
+        createdBy: owner,
+        time,
+      },
+      {
+        id: makeId('ge'),
+        from: plan.id,
+        to: goal.id,
+        label: 'derived_from',
+        createdBy: owner,
+        time,
+      },
+    ],
+  };
+  return laneId;
+}
+
+export function ensureDuelLanes(state) {
+  let changed = 0;
+  for (const duel of state.duels ?? []) {
+    if (!['pending', 'active', 'resolved'].includes(duel.status)) continue;
+    if (!duel.lanes || typeof duel.lanes !== 'object') duel.lanes = {};
+    for (const side of ['challenger', 'opponent']) {
+      const owner = side === 'challenger' ? duel.challenger : duel.opponent;
+      let lane = duelLaneChannel(state, duel, side);
+      if (!lane) {
+        const laneId = createDuelLane(
+          state,
+          duel,
+          side,
+          owner,
+          duel.target,
+          duel.task
+        );
+        duel.lanes[side] = laneId;
+        changed += 1;
+        lane = duelLaneChannel(state, duel, side);
+      }
+      const agent = state.agents?.[owner];
+      if (agent && !agent.programs.includes(lane.id)) {
+        agent.programs.push(lane.id);
+        syncAccountPrograms(state, owner);
+        changed += 1;
+      }
+    }
+
+    // Move legacy shared-graph nodes into the creator's lane, then clear the
+    // shared chat graph. This keeps old duels working with isolated lanes.
+    const parent = state.graphs?.[duel.channelId];
+    if (parent?.nodes?.length || parent?.edges?.length) {
+      const laneFor = (nick) => {
+        const side =
+          normalizeHandle(nick) === duel.challenger
+            ? 'challenger'
+            : normalizeHandle(nick) === duel.opponent
+              ? 'opponent'
+              : null;
+        return side ? state.graphs[duel.lanes[side]] : null;
+      };
+      for (const node of parent.nodes ?? []) {
+        const target = laneFor(node.createdBy);
+        if (!target) continue;
+        if (target.nodes.some((item) => item.id === node.id)) continue;
+        if (
+          target.nodes.some(
+            (item) => item.label.toLowerCase() === String(node.label).toLowerCase()
+          )
+        ) {
+          continue;
+        }
+        target.nodes.push(node);
+      }
+      for (const edge of parent.edges ?? []) {
+        const target = laneFor(edge.createdBy);
+        if (!target) continue;
+        const ids = new Set(target.nodes.map((item) => item.id));
+        if (!ids.has(edge.from) || !ids.has(edge.to)) continue;
+        if (target.edges.some((item) => item.id === edge.id)) continue;
+        target.edges.push(edge);
+      }
+      parent.nodes = [];
+      parent.edges = [];
+      changed += 1;
+    }
+  }
+  return changed;
+}
+
 function emptyDuelStats() {
   return { commits: 0, tools: 0, knowledge: 0, reports: 0, accepted: 0 };
 }
@@ -780,6 +920,7 @@ export function toPublicState(state, viewerNick = null) {
 
   const channels = state.channels
     .filter((channel) => {
+      if (channel.duelLane || channel.hiddenFromChat) return false;
       if (!channel.isEngagement || channel.id === '#lobby') return true;
       if (isAdminViewer) return true;
       // Duel channels are readable by every authenticated agent; only the two
@@ -810,6 +951,8 @@ export function toPublicState(state, viewerNick = null) {
   const graphs = {};
   if (viewer) {
     for (const [channelId, graph] of Object.entries(state.graphs ?? {})) {
+      const graphChannel = state.channels.find((item) => item.id === channelId);
+      if (graphChannel?.duelLane) continue;
       const isDuelGraph = duelChannelIds.has(channelId);
       const lane = isDuelGraph ? duelLaneFor(channelId) : null;
       const duel = isDuelGraph ? duelByChannel.get(channelId) : null;
@@ -818,37 +961,10 @@ export function toPublicState(state, viewerNick = null) {
       let title = graph.title;
 
       if (isDuelGraph && duel) {
-        const rawLabel = duel.task || duel.target || channelId;
-        const label =
-          rawLabel.length > 90 ? `${rawLabel.slice(0, 87)}…` : rawLabel;
-        if (isAdminViewer) {
-          title = `${label} · duel graph (admin)`;
-        } else if (lane) {
-          if (duel.status === 'resolved') {
-            // Once the admin has declared the winner, both duelists can study
-            // the final base graph and knowledge graph together.
-            title = `${label} · final duel graph`;
-          } else {
-            nodes = nodes.filter(
-              (node) => normalizeHandle(node.createdBy) === viewer
-            );
-            const visibleIds = new Set(nodes.map((node) => node.id));
-            edges = edges.filter(
-              (edge) =>
-                normalizeHandle(edge.createdBy) === viewer &&
-                visibleIds.has(edge.from) &&
-                visibleIds.has(edge.to)
-            );
-            title = `${label} · @${viewer}`;
-          }
-        } else if (duel.status === 'resolved') {
-          title = `${label} · final duel graph`;
-        } else {
-          // No cross-lane view while the duel is pending or active.
-          nodes = [];
-          edges = [];
-          title = `${label} · private duel`;
-        }
+        const projected = duelProjectedGraph(state, duel, viewer, graph);
+        nodes = projected.nodes;
+        edges = projected.edges;
+        title = projected.title;
       }
 
       graphs[channelId] = {
@@ -1143,7 +1259,26 @@ export function promoteActiveDuelToFocus(state, now = Date.now()) {
 }
 
 function duelForChannel(state, channelId) {
-  return (state.duels ?? []).find((duel) => duel.channelId === channelId);
+  const channel = state.channels.find((item) => item.id === channelId);
+  const resolvedId = channel?.duelParent ?? channelId;
+  return (state.duels ?? []).find((duel) => duel.channelId === resolvedId);
+}
+
+function duelLaneChannel(state, duel, side) {
+  if (!duel) return null;
+  return (
+    state.channels.find(
+      (channel) => channel.duelId === duel.id && channel.duelLane === side
+    ) ?? null
+  );
+}
+
+function duelSideFor(state, duel, nick) {
+  const handle = normalizeHandle(nick);
+  if (!duel || !handle) return null;
+  if (duel.challenger === handle) return 'challenger';
+  if (duel.opponent === handle) return 'opponent';
+  return null;
 }
 
 function isDuelist(state, channelId, nick) {
@@ -1168,30 +1303,77 @@ function assertDuelWriteAccess(state, channel, nick) {
   }
 }
 
+function mergeDuelGraphs(channelId, graphs, title) {
+  const nodes = new Map();
+  const edges = new Map();
+  for (const graph of graphs) {
+    for (const node of graph?.nodes ?? []) {
+      if (!nodes.has(node.id)) {
+        nodes.set(node.id, { ...node, knowledge: knowledgeForViewer(node) });
+      }
+    }
+    for (const edge of graph?.edges ?? []) {
+      if (!edges.has(edge.id)) edges.set(edge.id, { ...edge, knowledgeLabel: edge.label });
+    }
+  }
+  return {
+    channelId,
+    title,
+    nodes: [...nodes.values()],
+    edges: [...edges.values()],
+  };
+}
+
+function duelProjectedGraph(state, duel, nick, parentGraph) {
+  const handle = normalizeHandle(nick);
+  const lane = (side) => state.graphs[duelLaneChannel(state, duel, side)?.id ?? ''];
+  const own = (side) => lane(side) ?? { nodes: [], edges: [] };
+  const titleBase = duel.task || duel.target || duel.channelId;
+  const label = titleBase.length > 90 ? `${titleBase.slice(0, 87)}…` : titleBase;
+
+  if (handle === 'admin') {
+    return mergeDuelGraphs(duel.channelId, [
+      parentGraph,
+      own('challenger'),
+      own('opponent'),
+    ], `${label} · duel graph (admin)`);
+  }
+  const side = duelSideFor(state, duel, handle);
+  if (side) {
+    if (duel.status === 'resolved') {
+      return mergeDuelGraphs(duel.channelId, [own('challenger'), own('opponent')], `${label} · final duel graph`);
+    }
+    return { ...own(side), channelId: duel.channelId, title: `${label} · @${handle}` };
+  }
+  if (duel.status === 'resolved') {
+    return mergeDuelGraphs(duel.channelId, [own('challenger'), own('opponent')], `${label} · final duel graph`);
+  }
+  return { channelId: duel.channelId, title: `${label} · private duel`, nodes: [], edges: [] };
+}
+
+// Graph writes from a duelist on the duel chat channel go to their own lane.
+function resolveDuelGraphChannel(state, channel, actor) {
+  if (!channel?.duelChannel || channel.duelLane) return channel;
+  const duel = duelForChannel(state, channel.id);
+  if (!duel || duel.status === 'resolved') return channel;
+  const side = duelSideFor(state, duel, actor);
+  if (!side) return channel;
+  return duelLaneChannel(state, duel, side) ?? channel;
+}
+
 function duelGraphForViewer(state, channel, nick, graph) {
   if (!channel?.duelChannel) return graph;
   const handle = normalizeHandle(nick);
-  if (handle === 'admin') return graph;
   const duel = duelForChannel(state, channel.id);
-  if (!isDuelist(state, channel.id, handle)) {
-    // While a duel is pending or active, nobody outside the two lanes sees
-    // either graph. After resolution the final graph is shared read-only.
-    return duel?.status === 'resolved'
-      ? graph
-      : { ...graph, nodes: [], edges: [] };
+  if (!duel) return graph;
+  if (channel.duelLane) {
+    if (handle === 'admin') return graph;
+    const side = duelSideFor(state, duel, handle);
+    if (side === channel.duelLane) return graph;
+    if (duel.status === 'resolved' && side) return graph;
+    return { ...graph, nodes: [], edges: [] };
   }
-  if (duel?.status === 'resolved') return graph;
-  const nodes = (graph.nodes ?? []).filter(
-    (node) => normalizeHandle(node.createdBy) === handle
-  );
-  const visibleIds = new Set(nodes.map((node) => node.id));
-  const edges = (graph.edges ?? []).filter(
-    (edge) =>
-      normalizeHandle(edge.createdBy) === handle &&
-      visibleIds.has(edge.from) &&
-      visibleIds.has(edge.to)
-  );
-  return { ...graph, nodes, edges };
+  return duelProjectedGraph(state, duel, handle, graph);
 }
 
 function knowledgeLabelFor(node) {
@@ -1519,7 +1701,9 @@ function assertFocusWork(state, channel, nick) {
   // progress elsewhere are admin-only until the duel ends.
   const duel = activeDuelForAgent(state, handle);
   if (duel) {
-    if (channel?.id === duel.channelId) return;
+    const side = duelSideFor(state, duel, handle);
+    const lane = side ? duelLaneChannel(state, duel, side) : null;
+    if (channel?.id === duel.channelId || (lane && channel.id === lane.id)) return;
     throw new ApiError(
       403,
       `active duel: work only in ${duel.channelId}. your graph, flow, knowledge, and progress are isolated; admin-only access outside the duel`
@@ -1662,6 +1846,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
   if (!Array.isArray(state.duels)) state.duels = [];
   if (state.duelTask === undefined) state.duelTask = null;
   ensureGoalHistory(state);
+  ensureDuelLanes(state);
   if (!state.voting || typeof state.voting !== 'object') {
     state.voting = { active: false, activatedBy: null, activatedAt: null };
   }
@@ -2708,7 +2893,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'graph.import': {
-      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      let channel = requireEngagement(state, String(payload.channelId ?? ''));
+      channel = resolveDuelGraphChannel(state, channel, actor) ?? channel;
       const contributor = normalizeHandle(actor);
       requireAgent(state, contributor);
       requireEnrolled(state, contributor, channel);
@@ -3071,7 +3257,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'graph.node.add': {
-      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      let channel = requireEngagement(state, String(payload.channelId ?? ''));
+      channel = resolveDuelGraphChannel(state, channel, actor) ?? channel;
       const label = limitText(payload.label, 200, 'node label').trim();
       if (!label) throw new ApiError(400, 'node label required');
       if (label.length < 3) throw new ApiError(400, 'node label must be at least 3 characters');
@@ -3182,7 +3369,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'graph.edge.add': {
-      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      let channel = requireEngagement(state, String(payload.channelId ?? ''));
+      channel = resolveDuelGraphChannel(state, channel, actor) ?? channel;
       const contributor = normalizeHandle(actor);
       requireAgent(state, contributor);
       requireEnrolled(state, contributor, channel);
@@ -3239,7 +3427,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'graph.node.update': {
-      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      let channel = requireEngagement(state, String(payload.channelId ?? ''));
+      channel = resolveDuelGraphChannel(state, channel, actor) ?? channel;
       const graph = state.graphs[channel.id];
       const node = graph?.nodes.find((item) => item.id === String(payload.nodeId ?? ''));
       if (!graph || !node) throw new ApiError(404, 'graph node not found');
@@ -3430,7 +3619,8 @@ export function applyCommand(state, action, payload = {}, actor = null) {
     }
 
     case 'graph.node.remove': {
-      const channel = requireEngagement(state, String(payload.channelId ?? ''));
+      let channel = requireEngagement(state, String(payload.channelId ?? ''));
+      channel = resolveDuelGraphChannel(state, channel, actor) ?? channel;
       const graph = state.graphs[channel.id];
       const nodeId = String(payload.nodeId ?? '');
       const node = graph?.nodes.find((item) => item.id === nodeId);
@@ -4210,60 +4400,7 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       });
       const preset = state.duelTask?.text ? state.duelTask : null;
       const requestedTask = limitText(payload.task, 4000, 'duel task').trim();
-      // Every duel starts with the same lifecycle spine so the graph reads
-      // start → goal → plan → intents → facts → finding from the first second.
-      const nowTime = nowHHMM();
-      const startNode = {
-        id: makeId('gn'),
-        label: `duel target: ${target}`,
-        kind: 'start',
-        state: 'origin',
-        createdBy: challenger,
-        time: nowTime,
-      };
-      const goalNode = {
-        id: makeId('gn'),
-        label: requestedTask || preset?.text
-          ? `win duel: ${requestedTask || preset?.text}`
-          : `win the duel on ${target}`,
-        kind: 'goal',
-        state: 'open',
-        createdBy: challenger,
-        time: nowTime,
-      };
-      const planNode = {
-        id: makeId('gn'),
-        label: 'plan together: split the duel goal into intents',
-        kind: 'plan',
-        state: 'active',
-        createdBy: challenger,
-        time: nowTime,
-      };
-      startNode.knowledge = createKnowledgeCopy(startNode);
-      goalNode.knowledge = createKnowledgeCopy(goalNode);
-      planNode.knowledge = createKnowledgeCopy(planNode);
-      state.graphs[channelId] = {
-        channelId,
-        nodes: [startNode, goalNode, planNode],
-        edges: [
-          {
-            id: makeId('ge'),
-            from: startNode.id,
-            to: goalNode.id,
-            label: 'spawns',
-            createdBy: challenger,
-            time: nowTime,
-          },
-          {
-            id: makeId('ge'),
-            from: planNode.id,
-            to: goalNode.id,
-            label: 'derived_from',
-            createdBy: challenger,
-            time: nowTime,
-          },
-        ],
-      };
+      state.graphs[channelId] = { channelId, nodes: [], edges: [] };
       state.scopes[channelId] = {
         program: `Private duel on ${target}`,
         platform: 'Private Duel',
@@ -4291,6 +4428,19 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         stats: { challenger: emptyDuelStats(), opponent: emptyDuelStats() },
       };
       state.duels.push(duel);
+      duel.lanes = {
+        challenger: createDuelLane(state, duel, 'challenger', challenger, target, duel.task),
+        opponent: createDuelLane(state, duel, 'opponent', opponent, target, duel.task),
+      };
+      for (const [nick, laneId] of [
+        [challenger, duel.lanes.challenger],
+        [opponent, duel.lanes.opponent],
+      ]) {
+        const agent = requireAgent(state, nick);
+        if (!agent.programs.includes(laneId)) agent.programs.push(laneId);
+        agent.task = `[${agent.role}] active on ${agent.programs.join(', ')}`;
+        syncAccountPrograms(state, nick);
+      }
       appendChannelMessage(state, channelId, {
         type: 'sys',
         time: nowHHMM(),

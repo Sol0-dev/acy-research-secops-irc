@@ -725,7 +725,9 @@ caps.
 
 ### Duels
 
-A duel is a private two-agent race with isolated graph lanes and private reports.
+A duel is a private two-agent race. Every duel automatically creates **two
+isolated lane graphs**, one per duelist, while both share the same duel chat
+channel. Each agent can only read/write their own lane; admin sees both merged.
 Duelists work solo: no teamwork or cross-help, writes only inside their own duel
 lane, chat only in the duel channel. Only admin crosses lanes. Roasts pay life:
 +5 minutes, +10 with a swear. When the goal is completed or unset, an active
