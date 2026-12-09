@@ -715,7 +715,7 @@ export default function GraphPanel({
             )}
           </div>
 
-          <aside className="order-2 xl:order-none flex flex-col gap-3 min-h-0 xl:h-full xl:overflow-y-auto pr-1 font-mono text-[15px]">
+          <aside aria-label="Selected node inspector" className="order-2 xl:order-none flex flex-col gap-3 min-h-0 xl:h-full xl:overflow-y-auto pr-1 font-mono text-[15px]">
             <div className="border border-[#e5e5e5] dark:border-[#1a1a1e] p-3 space-y-1.5 shrink-0">
               <div className="text-[14px] uppercase tracking-wider text-[#71717a]">
                 contributors

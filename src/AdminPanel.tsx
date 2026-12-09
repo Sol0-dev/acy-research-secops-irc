@@ -908,7 +908,13 @@ export default function AdminPanel({
               </div>
             )}
           </nav>
-          <div className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5">
+          <div
+            id="admin-panel-body"
+            role="tabpanel"
+            aria-label={`Admin ${adminTab} section`}
+            tabIndex={-1}
+            className="flex-1 overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-5"
+          >
           <section className={`space-y-2 ${adminTab === 'goal' ? '' : 'hidden'}`}>
             <h2 className="text-base uppercase tracking-wider text-[#71717a]">workspace counts</h2>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

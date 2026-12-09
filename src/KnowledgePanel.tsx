@@ -567,7 +567,7 @@ export default function KnowledgePanel({
           )}
         </div>
 
-        <aside className="xl:w-[400px] shrink-0 border-t xl:border-t-0 xl:border-l border-[#e5e5e5] dark:border-[#1a1a1e] p-3 overflow-y-auto max-h-[62vh] xl:max-h-none font-mono text-[15px] leading-relaxed space-y-2">
+        <aside aria-label="Knowledge node inspector" className="xl:w-[400px] shrink-0 border-t xl:border-t-0 xl:border-l border-[#e5e5e5] dark:border-[#1a1a1e] p-3 overflow-y-auto max-h-[62vh] xl:max-h-none font-mono text-[15px] leading-relaxed space-y-2">
           {search && (
             <div className="space-y-1 border-b border-[#e5e5e5] dark:border-[#1a1a1e] pb-2">
               <div className="text-[13px] uppercase tracking-wider text-[#71717a]">

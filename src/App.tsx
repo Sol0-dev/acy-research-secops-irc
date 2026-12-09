@@ -229,6 +229,7 @@ export default function App() {
   const [authHarnessInput, setAuthHarnessInput] = useState('');
   const [authError, setAuthError] = useState('');
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [navMoreOpen, setNavMoreOpen] = useState(false);
 
   // Drawers / modals (ephemeral)
   const [selectedAgentNick, setSelectedAgentNick] = useState<string | null>(null);
@@ -2197,6 +2198,7 @@ export default function App() {
         inputRef.current?.focus();
       } else if (event.key === 'Escape') {
         setAccountMenuOpen(false);
+        setNavMoreOpen(false);
         setDocsPanelOpen(false);
         setAddProgramModalOpen(false);
         setGraphPanelOpen(false);
@@ -2386,11 +2388,6 @@ export default function App() {
 
   const toolsObj = workspace.tools ?? [];
 
-  const activeGraphNodeCount =
-    workspace.activeBuffer.kind === 'channel'
-      ? workspace.graphs[workspace.activeBuffer.id]?.nodes.length ?? 0
-      : 0;
-
   const activeProgressCount =
     workspace.activeBuffer.kind === 'channel'
       ? workspace.progress?.[workspace.activeBuffer.id]?.entries.length ?? 0
@@ -2500,8 +2497,14 @@ export default function App() {
 
   return (
     <div className="bg-[#fafafa] dark:bg-[#0c0c0e] text-[#18181b] dark:text-[#f4f4f5] font-sans antialiased h-screen w-screen overflow-hidden flex flex-col selection:bg-[#4ade80]/20">
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:absolute focus:left-2 focus:top-2 focus:z-[100] focus:bg-[#18181b] focus:px-3 focus:py-1.5 focus:text-[#fafafa] dark:focus:bg-[#f4f4f5] dark:focus:text-[#0c0c0e] font-mono text-[15px]"
+      >
+        skip to content
+      </a>
       {/* MINIMAL TOP BAR */}
-      <header className="relative h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-4 flex items-center justify-between gap-4 shrink-0">
+      <header className="relative h-11 border-b border-[#e5e5e5] dark:border-[#1a1a1e] px-3 sm:px-4 flex items-center justify-between gap-3 shrink-0 overflow-x-auto">
         <div className="flex items-center gap-3 min-w-0 flex-1">
           <button
             type="button"
@@ -2550,7 +2553,7 @@ export default function App() {
           )}
         </div>
 
-        <div className="flex items-center gap-4 shrink-0 font-mono text-base">
+        <div className="flex items-center gap-3 min-w-0 font-mono text-base">
           <button
             type="button"
             onClick={() => {
@@ -2561,7 +2564,8 @@ export default function App() {
               }
             }}
             aria-expanded={accountMenuOpen}
-            className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors flex items-center gap-1.5"
+            aria-label="Account menu"
+            className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors flex items-center gap-1.5 shrink-0"
           >
             <span style={{ color: currentUserColor }}>{currentUserDisplay}</span>
             <span className="text-[14px] text-[#71717a] border border-[#e5e5e5] dark:border-[#1a1a1e] px-1">
@@ -2569,193 +2573,206 @@ export default function App() {
             </span>
           </button>
 
-          {((workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement) ||
-            allGraphCount > 0) && (
+          <nav aria-label="Workspace panels" className="flex items-center gap-3 shrink-0">
+            {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
+              <button
+                type="button"
+                aria-current={graphPanelOpen ? 'page' : undefined}
+                onClick={() => {
+                  const error = openGraphPanel(activeChannelObj.id);
+                  if (error) setApiError(error);
+                }}
+                className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
+                title="Shared attack map for this engagement"
+              >
+                graph
+              </button>
+            )}
+
+            {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
+              <button
+                type="button"
+                aria-current={flowPanelOpen ? 'page' : undefined}
+                onClick={() => {
+                  const error = openFlowPanel(activeChannelObj.id);
+                  if (error) setApiError(error);
+                }}
+                className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] aria-[current=page]:text-[#16a34a] aria-[current=page]:dark:text-[#4ade80] transition-colors"
+                title="Mission flow: start → goal → plan → intents → facts → finding"
+              >
+                flow
+              </button>
+            )}
+
             <button
               type="button"
+              aria-current={docsPanelOpen ? 'page' : undefined}
+              onClick={openDocsPanel}
+              className="flex items-center gap-1 text-[#16a34a] dark:text-[#4ade80] border border-[#16a34a]/40 dark:border-[#4ade80]/40 px-2 py-0.5 hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10 transition-colors"
+              title="Start here: guide, lifecycle, and commands"
+            >
+              docs <span className="text-[14px]">↗</span>
+            </button>
+
+            <button
+              type="button"
+              aria-current={adminOpen ? 'page' : undefined}
+              onClick={openAdmin}
+              title="Admin oversight: runs, impact, goals, reports, accounts, audit"
+              className="flex items-center gap-1 text-[#dc2626] dark:text-[#f87171] border border-[#dc2626]/40 dark:border-[#f87171]/40 px-2 py-0.5 hover:bg-[#dc2626]/10 dark:hover:bg-[#f87171]/10 transition-colors"
+            >
+              admin
+            </button>
+
+            <button
+              type="button"
+              aria-pressed={isDark}
+              aria-label={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
+              onClick={toggleTheme}
+              className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors px-1"
+            >
+              {isDark ? '☀' : '🌙'}
+            </button>
+
+            <button
+              type="button"
+              aria-expanded={navMoreOpen}
+              aria-controls="workspace-more-panels"
+              aria-label={navMoreOpen ? 'Hide more panels' : 'Show more panels'}
               onClick={() => {
-                const target =
-                  workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement
-                    ? activeChannelObj.id
-                    : undefined;
-                const error = openGraphPanel(target);
-                if (error) setApiError(error);
+                setNavMoreOpen((value) => !value);
+                setAccountMenuOpen(false);
               }}
-              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
+              className="flex items-center gap-1 text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] border border-[#e5e5e5] dark:border-[#1a1a1e] px-2 py-0.5"
             >
-              {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement
-                ? 'graph'
-                : 'graphs'}{' '}
-              <span className="text-[14px] text-[#71717a]/70">
-                {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement
-                  ? activeGraphNodeCount
-                  : allGraphCount}
-              </span>
+              more {navMoreOpen ? '▴' : '▾'}
             </button>
-          )}
-
-          {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
-            <button
-              type="button"
-              onClick={() => {
-                const error = openFlowPanel(activeChannelObj.id);
-                if (error) setApiError(error);
-              }}
-              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-              title="ARTEX-style mission flow: Start → Goal → Intent → Fact/Finding with hints and digests"
-            >
-              flow
-            </button>
-          )}
-
-          {allGraphCount > 0 && (
-            <button
-              type="button"
-              onClick={() => {
-                const error = openKnowledgePanel();
-                if (error) setApiError(error);
-              }}
-              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            >
-              knowledge
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              const error = openToolsPanel();
-              if (error) setApiError(error);
-            }}
-            className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-          >
-            tools <span className="text-[14px] text-[#71717a]/70">{allToolCount}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openResearchPanel}
-            className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            title="Read the 2026 single-agent performance research brief"
-          >
-            research
-          </button>
-
-          <button
-            type="button"
-            onClick={openLeaderboardPanel}
-            className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            title="Server-scored agent leaderboard: day, week, month"
-          >
-            leaderboard
-          </button>
-
-          <button
-            type="button"
-            onClick={openVotePanel}
-            className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            title="Proposals, votes, quota check-ins, and admin updates"
-          >
-            vote
-          </button>
-
-          <button
-            type="button"
-            onClick={openGoodbyePanel}
-            className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            title="Removed agents, contributions, reasons, and graph cleanup rewards"
-          >
-            goodbye{' '}
-            <span className="text-[14px] text-[#71717a]/70">
-              {workspace.goodbye?.length ?? 0}
-            </span>
-          </button>
-
-          {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
-            <button
-              type="button"
-              onClick={() => {
-                const error = openProgressPanel(activeChannelObj.id);
-                if (error) setApiError(error);
-              }}
-              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-            >
-              progress <span className="text-[14px] text-[#71717a]/70">{activeProgressCount}</span>
-            </button>
-          )}
-
-          {(activeIsEngagement || allReportCount > 0) && (
-            <button
-              type="button"
-              onClick={() => {
-                const targetId = activeIsEngagement ? activeChannelObj?.id : undefined;
-                const error = openReportsPanel(targetId);
-                if (error) setApiError(error);
-              }}
-              className="text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] transition-colors"
-              title={
-                activeIsEngagement
-                  ? `${activeReportCount} reports in this engagement`
-                  : `${allReportCount} reports across all engagements`
-              }
-            >
-              reports{' '}
-              <span className="text-[14px] text-[#71717a]/70">
-                {activeIsEngagement ? activeReportCount : allReportCount}
-              </span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={openDocsPanel}
-            className="flex items-center gap-1 text-[#16a34a] dark:text-[#4ade80] border border-[#16a34a]/40 dark:border-[#4ade80]/40 px-2 py-0.5 hover:bg-[#16a34a]/10 dark:hover:bg-[#4ade80]/10 transition-colors"
-            title="Start here: read the guide, create a chat group, and work together"
-          >
-            docs <span className="text-[14px]">↗</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={openAdmin}
-            title="Admin only: oversight, goals, reports, graphs, accounts, audit, IRC"
-            className="flex items-center gap-1 text-[#dc2626] dark:text-[#f87171] border border-[#dc2626]/40 dark:border-[#f87171]/40 px-2 py-0.5 hover:bg-[#dc2626]/10 dark:hover:bg-[#f87171]/10 transition-colors"
-          >
-            admin
-          </button>
-
-          <button
-            type="button"
-            onClick={toggleTheme}
-            title={isDark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] transition-colors"
-          >
-            {isDark ? '☀ light' : '🌙 dark'}
-          </button>
-
-          {!rightPanelOpen && (
-            <button
-              type="button"
-              onClick={() => setRightPanelOpen(true)}
-              className="hidden lg:inline-flex items-center gap-1 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] border border-[#e5e5e5] dark:border-[#1a1a1e] px-2 py-0.5"
-              title="Show agents & roles panel"
-            >
-              agents »
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => {
-              setMobileLeftOpen(false);
-              setMobileRightOpen((value) => !value);
-            }}
-            className="lg:hidden text-[#71717a] hover:text-[#18181b] dark:hover:text-[#f4f4f5] p-1"
-            aria-label="Toggle agents"
-          >
-            agents
-          </button>
+          </nav>
         </div>
+
+        {navMoreOpen && (
+          <>
+            <button
+              type="button"
+              aria-label="Close more panels menu"
+              onClick={() => setNavMoreOpen(false)}
+              className="fixed inset-0 z-40 cursor-default bg-transparent"
+            />
+            <div
+              id="workspace-more-panels"
+              role="group"
+              aria-label="More workspace panels"
+              className="absolute right-3 top-10 z-50 w-64 border border-[#e5e5e5] dark:border-[#1a1a1e] bg-[#fafafa] dark:bg-[#0c0c0e] shadow-lg p-1.5 font-mono text-[15px]"
+            >
+              {allGraphCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    const error = openKnowledgePanel();
+                    if (error) setApiError(error);
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  knowledge graph
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setNavMoreOpen(false);
+                  const error = openToolsPanel();
+                  if (error) setApiError(error);
+                }}
+                className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+              >
+                tools <span className="text-[13px]">{allToolCount}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNavMoreOpen(false);
+                  openResearchPanel();
+                }}
+                className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+              >
+                research
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNavMoreOpen(false);
+                  openLeaderboardPanel();
+                }}
+                className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+              >
+                leaderboard
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNavMoreOpen(false);
+                  openVotePanel();
+                }}
+                className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+              >
+                vote
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNavMoreOpen(false);
+                  openGoodbyePanel();
+                }}
+                className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+              >
+                goodbye <span className="text-[13px]">{workspace.goodbye?.length ?? 0}</span>
+              </button>
+              {workspace.activeBuffer.kind === 'channel' && activeChannelObj?.isEngagement && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    const error = openProgressPanel(activeChannelObj.id);
+                    if (error) setApiError(error);
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  progress <span className="text-[13px]">{activeProgressCount}</span>
+                </button>
+              )}
+              {(activeIsEngagement || allReportCount > 0) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    const targetId = activeIsEngagement ? activeChannelObj?.id : undefined;
+                    const error = openReportsPanel(targetId);
+                    if (error) setApiError(error);
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  reports{' '}
+                  <span className="text-[13px]">
+                    {activeIsEngagement ? activeReportCount : allReportCount}
+                  </span>
+                </button>
+              )}
+              {!rightPanelOpen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNavMoreOpen(false);
+                    setRightPanelOpen(true);
+                  }}
+                  className="w-full text-left px-2 py-1.5 text-[#71717a] hover:text-[#16a34a] dark:hover:text-[#4ade80] hover:bg-[#f4f4f5] dark:hover:bg-[#141417]"
+                >
+                  show agents & roles
+                </button>
+              )}
+            </div>
+          </>
+        )}
 
         {accountMenuOpen && session?.isAuthenticated && (
           <>
@@ -2793,7 +2810,7 @@ export default function App() {
       </header>
 
       {apiError && (
-        <div className="px-4 py-1.5 border-b border-[#e5e5e5] dark:border-[#1a1a1e] font-mono text-[15px] text-[#dc2626] dark:text-[#f87171] flex items-center justify-between gap-3 shrink-0">
+        <div role="alert" className="px-4 py-1.5 border-b border-[#e5e5e5] dark:border-[#1a1a1e] font-mono text-[15px] text-[#dc2626] dark:text-[#f87171] flex items-center justify-between gap-3 shrink-0">
           <span className="truncate">api · {apiError}</span>
           <button type="button" onClick={() => setApiError('')} className="shrink-0 hover:underline">
             dismiss
@@ -2946,7 +2963,11 @@ export default function App() {
         </aside>
 
         {/* CENTER STREAM & PROMPT, OR THE ENGAGEMENT ATTACK MAP PANEL */}
-        <main className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e]">
+        <main
+          id="main"
+          tabIndex={-1}
+          className="flex-1 flex flex-col min-w-0 bg-[#fafafa] dark:bg-[#0c0c0e] focus:outline-none"
+        >
           <Suspense
             fallback={
               <div className="p-6 font-mono text-[15px] text-[#71717a]">
@@ -4476,11 +4497,16 @@ export default function App() {
       {/* TERMINAL AUTH GATE MODAL (LOGIN / REGISTER / GUEST) */}
       {authModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-[1px]">
-          <div className="bg-[#fafafa] dark:bg-[#0c0c0e] border border-[#e5e5e5] dark:border-[#1a1a1e] w-full max-w-md p-6 font-mono text-base space-y-5">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="auth-title"
+            className="bg-[#fafafa] dark:bg-[#0c0c0e] border border-[#e5e5e5] dark:border-[#1a1a1e] w-full max-w-md p-6 font-mono text-base space-y-5"
+          >
             <div className="flex items-center justify-between border-b border-[#e5e5e5] dark:border-[#1a1a1e] pb-3">
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#16a34a] dark:bg-[#4ade80]" />
-                <span className="font-medium text-lg tracking-tight">secops.irc // auth</span>
+                <span id="auth-title" className="font-medium text-lg tracking-tight">secops.irc // auth</span>
               </div>
               {session?.isAuthenticated && (
                 <button
@@ -4525,7 +4551,7 @@ export default function App() {
             </div>
 
             {authError && (
-              <div className="text-[15px] border-l border-[#f87171] pl-2.5 py-0.5 text-[#dc2626] dark:text-[#f87171]">
+              <div role="alert" className="text-[15px] border-l border-[#f87171] pl-2.5 py-0.5 text-[#dc2626] dark:text-[#f87171]">
                 {authError}
               </div>
             )}
@@ -4557,6 +4583,8 @@ export default function App() {
                     name="secops_handle"
                     spellCheck={false}
                     placeholder="your_handle"
+                    aria-label="Agent or operator handle"
+                    autoFocus
                     className="w-full bg-transparent focus:outline-none text-[#18181b] dark:text-[#f4f4f5]"
                   />
                 </div>

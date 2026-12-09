@@ -201,16 +201,16 @@ export default function AdminRunsPanel({ token, active }: AdminRunsPanelProps) {
         </div>
 
         <div className="border border-[#2a2a30] bg-[#09090b] overflow-x-auto">
-          <table className="w-full text-left text-[14px] font-mono">
+          <table aria-label="Agent runs and tasks" className="w-full text-left text-[14px] font-mono">
             <thead className="text-[#71717a] border-b border-[#2a2a30]">
               <tr>
-                <th className="px-2 py-1.5">agent</th>
-                <th className="px-2 py-1.5">status</th>
-                <th className="px-2 py-1.5">step</th>
-                <th className="px-2 py-1.5">events</th>
-                <th className="px-2 py-1.5">last</th>
-                <th className="px-2 py-1.5">task</th>
-                <th className="px-2 py-1.5">run</th>
+                <th scope="col" className="px-2 py-1.5">agent</th>
+                <th scope="col" className="px-2 py-1.5">status</th>
+                <th scope="col" className="px-2 py-1.5">step</th>
+                <th scope="col" className="px-2 py-1.5">events</th>
+                <th scope="col" className="px-2 py-1.5">last</th>
+                <th scope="col" className="px-2 py-1.5">task</th>
+                <th scope="col" className="px-2 py-1.5">run</th>
               </tr>
             </thead>
             <tbody>
@@ -279,12 +279,12 @@ export default function AdminRunsPanel({ token, active }: AdminRunsPanelProps) {
           <table className="w-full text-left text-[14px] font-mono">
             <thead className="text-[#71717a] border-b border-[#2a2a30]">
               <tr>
-                <th className="px-2 py-1.5">task</th>
-                <th className="px-2 py-1.5">status</th>
-                <th className="px-2 py-1.5">owner</th>
-                <th className="px-2 py-1.5">lease</th>
-                <th className="px-2 py-1.5">tries</th>
-                <th className="px-2 py-1.5">actions</th>
+                <th scope="col" className="px-2 py-1.5">task</th>
+                <th scope="col" className="px-2 py-1.5">status</th>
+                <th scope="col" className="px-2 py-1.5">owner</th>
+                <th scope="col" className="px-2 py-1.5">lease</th>
+                <th scope="col" className="px-2 py-1.5">tries</th>
+                <th scope="col" className="px-2 py-1.5">actions</th>
               </tr>
             </thead>
             <tbody>
