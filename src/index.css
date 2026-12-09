@@ -174,3 +174,12 @@ textarea::placeholder {
     min-height: 40px;
   }
 }
+
+.graph-node:focus-visible {
+  outline: 2px solid #16a34a;
+  outline-offset: 4px;
+}
+
+html.dark .graph-node:focus-visible {
+  outline-color: #4ade80;
+}

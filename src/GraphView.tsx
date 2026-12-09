@@ -596,7 +596,7 @@ export default function GraphView({
     const k = Math.min(
       1,
       Math.max(
-        0.16,
+        0.55,
         Math.min((size.width - pad * 2) / spanX, (size.height - pad * 2) / spanY)
       )
     );
@@ -831,7 +831,7 @@ export default function GraphView({
     const spanY = Math.max(maxY - minY + RADIUS * 2, 200);
     const k = Math.min(
       1,
-      Math.max(0.16, Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY))
+      Math.max(0.55, Math.min((width - pad * 2) / spanX, (height - pad * 2) / spanY))
     );
     const centerY = (minY + maxY) / 2;
     setViewport({ x: pad - minX * k, y: height / 2 - centerY * k, k });
@@ -1040,10 +1040,20 @@ export default function GraphView({
             return (
               <g
                 key={node.id}
+                role="button"
+                tabIndex={0}
+                aria-label={`${node.label}, ${node.kind}, created by ${node.createdBy}`}
+                aria-pressed={selected}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    onSelectNode(node.id);
+                  }
+                }}
                 transform={`translate(${body.x + driftX}, ${body.y + driftY})`}
-                className="cursor-pointer"
+                className="graph-node cursor-pointer"
                 opacity={
-                  (activeId && !activeNodeIds.has(node.id) && !highlighted ? 0.25 : 1) *
+                  (activeId && !activeNodeIds.has(node.id) && !highlighted ? 0.5 : 1) *
                   body.alpha
                 }
                 onPointerDown={(event) => {
@@ -1085,12 +1095,12 @@ export default function GraphView({
                     strokeLinejoin="round"
                   />
                 </g>
-                {(viewport.k >= 0.55 || selected || highlighted) && (
+                {(viewport.k >= 0.5 || selected || highlighted) && (
                   <text
                     y={RADIUS + 15}
                     textAnchor="middle"
                     fontFamily="ui-monospace, monospace"
-                    fontSize={13}
+                    fontSize={16}
                     fill={isDark ? '#d4d4d8' : '#27272a'}
                   >
                     {truncate(node.label, viewport.k < 0.8 ? 14 : 24)}
@@ -1135,16 +1145,22 @@ export default function GraphView({
         <button
           type="button"
           onClick={resetZoom}
-          title="Reset zoom"
-          aria-label="Reset zoom"
+          title="Fit graph to the panel"
+          aria-label="Fit graph to the panel"
           className="w-7 h-7 flex items-center justify-center border border-[#e5e5e5] dark:border-[#2a2a30] bg-[#fafafa]/90 dark:bg-[#09090b]/90 text-[14px] leading-none text-[#52525b] dark:text-[#d4d4d8] hover:text-[#16a34a] dark:hover:text-[#4ade80]"
         >
-          1:1
+          fit
         </button>
+        <div
+          aria-live="polite"
+          className="w-7 text-center font-mono text-[12px] text-[#71717a]"
+        >
+          {Math.round(viewport.k * 100)}%
+        </div>
       </div>
 
       <div className="pointer-events-none absolute bottom-2 left-2 font-mono text-[13px] text-[#a1a1aa]">
-        drag canvas to pan · scroll to zoom · drag node to move
+        drag canvas to pan · scroll to zoom · drag node to move · Enter selects a focused node
       </div>
     </div>
   );

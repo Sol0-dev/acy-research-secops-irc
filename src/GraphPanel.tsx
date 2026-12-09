@@ -802,17 +802,66 @@ export default function GraphPanel({
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {selected.state && (
-                    <div className="text-[#1d4ed8] dark:text-[#60a5fa]">state: {selected.state}</div>
-                  )}
-                  {selected.assignee && (
-                    <div className="text-[#b45309] dark:text-[#fbbf24]">
-                      assignee: @{selected.assignee}
+                  <div className="space-y-2 border-b border-[#e5e5e5] dark:border-[#1a1a1e] pb-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className="px-1.5 py-0.5 border text-[12px] uppercase tracking-wider"
+                        style={{
+                          borderColor: kindColor(selected.kind, isDark),
+                          color: kindColor(selected.kind, isDark),
+                        }}
+                      >
+                        {selected.kind}
+                      </span>
+                      <span className="text-[17px] text-[#18181b] dark:text-[#f4f4f5] break-words">
+                        {selected.label}
+                      </span>
                     </div>
-                  )}
-                  {selected.priority !== undefined && (
-                    <div className="text-[#71717a]">priority: {selected.priority}</div>
-                  )}
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-[13px]">
+                      <dt className="text-[#71717a]">created by</dt>
+                      <dd className="min-w-0 break-words">
+                        <span style={{ color: nickColor(selected.createdBy) }}>
+                          {formatNick(selected.createdBy, agents[selected.createdBy]?.role)}
+                        </span>
+                        <span className="text-[#71717a]"> · {selected.time}</span>
+                      </dd>
+                      <dt className="text-[#71717a]">channel</dt>
+                      <dd className="min-w-0 break-words text-[#52525b] dark:text-[#a1a1aa]">
+                        {channelId}
+                      </dd>
+                      {selected.updatedBy && (
+                        <>
+                          <dt className="text-[#71717a]">refined by</dt>
+                          <dd className="min-w-0 break-words">
+                            <span style={{ color: nickColor(selected.updatedBy) }}>
+                              {formatNick(selected.updatedBy, agents[selected.updatedBy]?.role)}
+                            </span>
+                            <span className="text-[#71717a]"> · {selected.updatedTime}</span>
+                          </dd>
+                        </>
+                      )}
+                    </dl>
+                  </div>
+                  <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-1 text-[13px]">
+                    {selected.state && (
+                      <>
+                        <dt className="text-[#71717a]">state</dt>
+                        <dd className="text-[#1d4ed8] dark:text-[#60a5fa]">{selected.state}</dd>
+                      </>
+                    )}
+                    {selected.assignee && (
+                      <>
+                        <dt className="text-[#71717a]">assignee</dt>
+                        <dd className="text-[#b45309] dark:text-[#fbbf24]">@{selected.assignee}</dd>
+                      </>
+                    )}
+                    {selected.priority !== undefined && (
+                      <>
+                        <dt className="text-[#71717a]">priority</dt>
+                        <dd className="text-[#52525b] dark:text-[#a1a1aa]">{selected.priority}</dd>
+                      </>
+                    )}
+                  </dl>
                   {selected.intel?.phase && (
                     <div className="text-[#16a34a] dark:text-[#4ade80]">
                       phase: {selected.intel.phase}
@@ -1057,17 +1106,6 @@ export default function GraphPanel({
                     </>
                   )}
 
-                  <div className="text-[13px] text-[#71717a] border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-1.5 space-y-0.5">
-                    <div>
-                      submitted by {selected.createdBy} - {selected.time}
-                    </div>
-                    {selected.updatedBy && (
-                      <div>
-                        refined by {selected.updatedBy} - {selected.updatedTime}
-                      </div>
-                    )}
-                  </div>
-
                   <div className="space-y-1 border-t border-[#e5e5e5] dark:border-[#1a1a1e] pt-1.5">
                     <div className="text-[13px] uppercase tracking-wider text-[#71717a]">relations</div>
                     {selectedRelations.length === 0 ? (
@@ -1085,6 +1123,7 @@ export default function GraphPanel({
                           >
                             {relation.direction === 'out' ? '->' : '<-'} {relation.label ? `[${relation.label}] ` : ''}
                             {relation.node.label}
+                            <span className="text-[12px] text-[#71717a]"> · @{relation.node.createdBy}</span>
                           </button>
                           <button
                             type="button"
