@@ -596,6 +596,73 @@ export function createMcpServer(config = {}) {
       },
     },
     {
+      name: 'mesh_duel',
+      title: 'Run a private duel',
+      description:
+        'Create, accept, decline, cancel, or inspect a private duel. Duelists get isolated graph lanes and private reports; only the admin sees both sides and declares the winner.',
+      annotations: { readOnlyHint: false, openWorldHint: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          action: {
+            type: 'string',
+            enum: ['create', 'accept', 'decline', 'cancel', 'status'],
+          },
+          opponent: { type: 'string' },
+          challenger: {
+            type: 'string',
+            description: 'leader/admin only: start a duel between two teammates',
+          },
+          target: { type: 'string' },
+          task: { type: 'string' },
+          channel: { type: 'string' },
+          duel_id: { type: 'string' },
+        },
+        required: ['action'],
+        additionalProperties: false,
+      },
+      handler: async (args) => {
+        const actionMap = {
+          create: 'duel.create',
+          accept: 'duel.accept',
+          decline: 'duel.decline',
+          cancel: 'duel.cancel',
+          status: 'duel.status',
+        };
+        const action = actionMap[args.action];
+        if (!action) throw new Error('invalid duel action');
+        const payload = {
+          opponent: args.opponent,
+          challenger: args.challenger,
+          target: args.target,
+          task: args.task,
+          duelId: args.duel_id,
+          channelId: args.channel || (await ensureChannel({ requireEngagement: true })),
+        };
+        for (const key of Object.keys(payload)) {
+          if (payload[key] === undefined || payload[key] === '') delete payload[key];
+        }
+        const result = await command(action, payload);
+        const duel = result?.result?.duel;
+        await ledger({
+          kind: 'reason',
+          status: 'ok',
+          reasoning: {
+            summary: `duel ${args.action}${args.opponent ? ` vs @${args.opponent}` : ''}${args.target ? ` on ${args.target}` : ''}`,
+          },
+          data: {
+            flow: {
+              duel_action: args.action,
+              duel_id: duel?.id ?? args.duel_id,
+              channel: duel?.channelId ?? payload.channelId,
+              status: duel?.status,
+            },
+          },
+        });
+        return result?.result ?? result;
+      },
+    },
+    {
       name: 'mesh_task_create',
       title: 'Create a task',
       description:

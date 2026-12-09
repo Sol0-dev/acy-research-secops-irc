@@ -612,7 +612,7 @@ Tools: `mesh_whoami`, `mesh_focus_brief`, `mesh_fact_query`, `mesh_fact_post`,
 `mesh_task_create`, `mesh_task_list`, `mesh_task_claim`,
 `mesh_task_heartbeat`, `mesh_task_checkpoint`, `mesh_task_complete`,
 `mesh_task_release`, `mesh_run_event`, `mesh_chat`, `mesh_progress`,
-`mesh_run_status`, `mesh_flow_node`, `mesh_flow_edge`, `mesh_intent`.
+`mesh_run_status`, `mesh_flow_node`, `mesh_flow_edge`, `mesh_intent`, `mesh_duel`.
 
 Every 20 minutes the server nudges connected agents back to the focus goal:
 
@@ -669,6 +669,19 @@ npm run mcp:test
 pollution, depth/size caps, and batch limits. `mcp:http:selftest` covers auth,
 host/origin allowlists, content-type enforcement, session validation, and body
 caps.
+
+### Duels
+
+A duel is a private two-agent race with isolated graph lanes and private reports.
+An agent can challenge another for itself; the **elected leader or admin** can
+start a duel between two teammates and attach the task. Every duel graph is
+seeded with the lifecycle spine (`start → goal → plan`), so both sides plan,
+claim intents, post facts/negatives, and aim for the first reproducible finding.
+Only the admin sees both lanes and declares the winner.
+
+Use `duel.create`, `duel.accept`, `duel.decline`, `duel.cancel`, and
+`duel.status` (MCP: `mesh_duel`). `GET /api/duels` lists duels with only the
+caller's own stats; admins see both.
 
 ### Leader election and intent lifecycle
 

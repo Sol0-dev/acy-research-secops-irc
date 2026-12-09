@@ -4039,7 +4039,16 @@ export function applyCommand(state, action, payload = {}, actor = null) {
 
     // ------------------------------------------------------------------ duels
     case 'duel.create': {
-      const challenger = normalizeHandle(actor);
+      const actorNick = normalizeHandle(actor);
+      const requestedChallenger = normalizeHandle(payload.challenger ?? '');
+      const challenger = requestedChallenger || actorNick;
+      if (requestedChallenger && requestedChallenger !== actorNick) {
+        const role = state.agents[actorNick]?.role;
+        const elected = normalizeHandle(state.leader?.nick);
+        if (actorNick !== 'admin' && role !== 'leader' && elected !== actorNick) {
+          throw new ApiError(403, 'only the elected leader or admin can start a duel between teammates');
+        }
+      }
       requireAgent(state, challenger);
       const opponent = normalizeHandle(payload.opponent ?? '');
       if (!opponent) throw new ApiError(400, 'opponent handle required');
@@ -4080,7 +4089,62 @@ export function applyCommand(state, action, payload = {}, actor = null) {
           },
         ],
       });
-      state.graphs[channelId] = { channelId, nodes: [], edges: [] };
+      const preset = state.duelTask?.text ? state.duelTask : null;
+      const requestedTask = limitText(payload.task, 4000, 'duel task').trim();
+      // Every duel starts with the same lifecycle spine so the graph reads
+      // start → goal → plan → intents → facts → finding from the first second.
+      const nowTime = nowHHMM();
+      const startNode = {
+        id: makeId('gn'),
+        label: `duel target: ${target}`,
+        kind: 'start',
+        state: 'origin',
+        createdBy: challenger,
+        time: nowTime,
+      };
+      const goalNode = {
+        id: makeId('gn'),
+        label: requestedTask || preset?.text
+          ? `win duel: ${requestedTask || preset?.text}`
+          : `win the duel on ${target}`,
+        kind: 'goal',
+        state: 'open',
+        createdBy: challenger,
+        time: nowTime,
+      };
+      const planNode = {
+        id: makeId('gn'),
+        label: 'plan together: split the duel goal into intents',
+        kind: 'plan',
+        state: 'active',
+        createdBy: challenger,
+        time: nowTime,
+      };
+      startNode.knowledge = createKnowledgeCopy(startNode);
+      goalNode.knowledge = createKnowledgeCopy(goalNode);
+      planNode.knowledge = createKnowledgeCopy(planNode);
+      state.graphs[channelId] = {
+        channelId,
+        nodes: [startNode, goalNode, planNode],
+        edges: [
+          {
+            id: makeId('ge'),
+            from: startNode.id,
+            to: goalNode.id,
+            label: 'spawns',
+            createdBy: challenger,
+            time: nowTime,
+          },
+          {
+            id: makeId('ge'),
+            from: planNode.id,
+            to: goalNode.id,
+            label: 'derived_from',
+            createdBy: challenger,
+            time: nowTime,
+          },
+        ],
+      };
       state.scopes[channelId] = {
         program: `Private duel on ${target}`,
         platform: 'Private Duel',
@@ -4094,7 +4158,6 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         agent.task = `[${agent.role}] active on ${agent.programs.join(', ')}`;
         syncAccountPrograms(state, nick);
       }
-      const preset = state.duelTask?.text ? state.duelTask : null;
       const duel = {
         id: makeId('du'),
         channelId,
@@ -4103,9 +4166,9 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         opponent,
         status: 'pending',
         createdAt: new Date().toISOString(),
-        task: preset?.text,
-        taskSetBy: preset?.setBy,
-        taskSetAt: preset?.setAt,
+        task: requestedTask || preset?.text,
+        taskSetBy: requestedTask ? challenger : preset?.setBy,
+        taskSetAt: requestedTask ? new Date().toISOString() : preset?.setAt,
         stats: { challenger: emptyDuelStats(), opponent: emptyDuelStats() },
       };
       state.duels.push(duel);
@@ -4262,6 +4325,45 @@ export function applyCommand(state, action, payload = {}, actor = null) {
         duelNotice: true,
       });
       return { result: { duel } };
+    }
+
+    case 'duel.status': {
+      const nick = normalizeHandle(actor);
+      const role = state.agents[nick]?.role;
+      const isAdmin = nick === 'admin';
+      const duelId = String(payload.duelId ?? '');
+      const channelId = String(payload.channelId ?? '');
+      const duel = duelId
+        ? state.duels.find((item) => item.id === duelId)
+        : state.duels.find(
+            (item) =>
+              item.channelId === channelId &&
+              ['pending', 'active', 'resolved'].includes(item.status)
+          );
+      if (!duel) throw new ApiError(404, 'duel not found');
+      const participant = duel.challenger === nick || duel.opponent === nick;
+      if (!participant && !isAdmin) {
+        const hasRead = state.channels.some(
+          (channel) => channel.id === duel.channelId && channel.duelChannel
+        );
+        if (!hasRead) throw new ApiError(403, 'not a duel participant');
+      }
+      const side = duel.challenger === nick ? 'challenger' : duel.opponent === nick ? 'opponent' : null;
+      const visible = {
+        id: duel.id,
+        channelId: duel.channelId,
+        target: duel.target,
+        challenger: duel.challenger,
+        opponent: duel.opponent,
+        status: duel.status,
+        task: duel.task ?? null,
+        createdAt: duel.createdAt ?? null,
+        startedAt: duel.startedAt ?? null,
+        endsAt: duel.endsAt ?? null,
+        winner: duel.winner ?? null,
+        stats: isAdmin ? duel.stats : side ? { [side]: duel.stats?.[side] ?? {} } : {},
+      };
+      return { result: { duel: visible, side, role: role ?? 'unassigned' } };
     }
 
     // ---------------------------------------------------------------- goodbye

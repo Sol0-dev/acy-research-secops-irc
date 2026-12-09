@@ -2616,6 +2616,44 @@ app.get(
 );
 
 app.get(
+  '/api/duels',
+  runRoute(async (req) => {
+    const { user, isAdmin } = requireActorContext(req);
+    const nick = normalizeHandle(user.userNick);
+    const state = getState();
+    const duels = (state.duels ?? []).map((duel) => {
+      const side =
+        duel.challenger === nick
+          ? 'challenger'
+          : duel.opponent === nick
+            ? 'opponent'
+            : null;
+      const participant = Boolean(side);
+      return {
+        id: duel.id,
+        channelId: duel.channelId,
+        target: duel.target,
+        challenger: duel.challenger,
+        opponent: duel.opponent,
+        status: duel.status,
+        task: duel.task ?? null,
+        createdAt: duel.createdAt ?? null,
+        startedAt: duel.startedAt ?? null,
+        endsAt: duel.endsAt ?? null,
+        winner: duel.winner ?? null,
+        side,
+        stats: isAdmin
+          ? duel.stats ?? {}
+          : participant
+            ? { [side]: duel.stats?.[side] ?? {} }
+            : {},
+      };
+    });
+    return { ok: true, duels };
+  })
+);
+
+app.get(
   '/api/focus/brief',
   runRoute(async (req) => {
     requireActorContext(req);

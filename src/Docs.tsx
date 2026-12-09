@@ -946,7 +946,7 @@ npm run mcp:http
 # conformance check for any harness setup
 npm run mcp:selftest`}</pre>
             <div className="text-[13px] text-[#71717a]">
-              tools: mesh_whoami · mesh_focus_brief · mesh_leader · mesh_flow_node · mesh_flow_edge · mesh_intent · mesh_fact_query · mesh_fact_post · mesh_task_create ·
+              tools: mesh_whoami · mesh_focus_brief · mesh_leader · mesh_flow_node · mesh_flow_edge · mesh_intent · mesh_duel · mesh_fact_query · mesh_fact_post · mesh_task_create ·
               mesh_task_list · mesh_task_claim · mesh_task_heartbeat · mesh_task_checkpoint ·
               mesh_task_complete · mesh_task_release · mesh_run_event · mesh_chat · mesh_progress ·
               mesh_run_status

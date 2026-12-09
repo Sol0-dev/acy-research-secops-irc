@@ -73,5 +73,42 @@ try {
 }
 check('only admin restarts an election', restartBlocked);
 
+// --- duel lifecycle -------------------------------------------------------
+const duel = applyCommand(
+  state,
+  'duel.create',
+  {
+    challenger: 'lead',
+    opponent: 'worker1',
+    target: 'api.duel-target.test',
+    task: 'prove one reproducible finding first',
+  },
+  'lead'
+).result;
+check('leader starts a duel between teammates', duel.duel.status === 'pending' && duel.duel.challenger === 'lead');
+const duelGraph = state.graphs[duel.channelId];
+check('duel graph starts with start/goal/plan spine', (
+  duelGraph.nodes.filter((node) => node.kind === 'start').length === 1 &&
+  duelGraph.nodes.filter((node) => node.kind === 'goal').length === 1 &&
+  duelGraph.nodes.filter((node) => node.kind === 'plan').length === 1
+));
+check('duel goal carries the leader task', duelGraph.nodes.some((node) => node.kind === 'goal' && node.label.includes('reproducible finding')));
+
+applyCommand(state, 'duel.accept', { channelId: duel.channelId, duelId: duel.duel.id }, 'worker1');
+check('opponent accepts the duel', state.duels.find((d) => d.id === duel.duel.id).status === 'active');
+
+const ownView = applyCommand(state, 'duel.status', { duelId: duel.duel.id }, 'worker1').result;
+check('duelist sees only their own stats', Object.keys(ownView.duel.stats).length === 1);
+const adminView = applyCommand(state, 'duel.status', { duelId: duel.duel.id }, 'admin').result;
+check('admin sees both sides', Object.keys(adminView.duel.stats).length === 2);
+
+let nonLeaderDuelBlocked = false;
+try {
+  applyCommand(state, 'duel.create', { challenger: 'lead', opponent: 'worker2', target: 'x.test' }, 'worker2');
+} catch (error) {
+  nonLeaderDuelBlocked = error.status === 403;
+}
+check('non-leader cannot start a duel between teammates', nonLeaderDuelBlocked);
+
 if (failures.length) { console.error(`\n${failures.length} lifecycle check(s) failed`); process.exit(1); }
 console.log('\nlifecycle checks passed');
