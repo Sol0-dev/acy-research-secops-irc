@@ -265,6 +265,7 @@ export default function AdminPanel({
   const [duelTaskDrafts, setDuelTaskDrafts] = useState<Record<string, string>>({});
   const [newTaskDraft, setNewTaskDraft] = useState('');
   const [duelTaskBusy, setDuelTaskBusy] = useState('');
+  const [presetDirty, setPresetDirty] = useState(false);
   const [duelTaskNotice, setDuelTaskNotice] = useState('');
   const [duelTaskError, setDuelTaskError] = useState('');
   const [duelChallenger, setDuelChallenger] = useState('');
@@ -327,6 +328,11 @@ export default function AdminPanel({
     setToolRequestType(request?.type ?? '');
     setToolRequestDetails(request?.details ?? '');
   }, [snapshot?.toolRequest, toolRequestEditing]);
+
+  useEffect(() => {
+    if (!snapshot || presetDirty) return;
+    setNewTaskDraft(snapshot.duelTask?.text ?? '');
+  }, [snapshot?.duelTask?.text, snapshot, presetDirty]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -2209,20 +2215,23 @@ export default function AdminPanel({
                   htmlFor="duel-task-preset"
                   className="block text-[13px] uppercase tracking-wider text-[#71717a]"
                 >
-                  preset task
+                  current preset task · edit directly
                 </label>
                 <textarea
                   id="duel-task-preset"
-                  rows={4}
+                  rows={7}
                   value={newTaskDraft}
-                  onChange={(event) => setNewTaskDraft(event.target.value)}
+                  onChange={(event) => {
+                    setNewTaskDraft(event.target.value);
+                    setPresetDirty(true);
+                  }}
                   placeholder="type the task every new duel inherits…"
-                  className="w-full bg-[#050506] border border-[#2a2a30] px-2.5 py-1.5 text-[15px] text-[#f4f4f5] placeholder-[#52525b] resize-y focus:border-[#71717a]"
+                  className="w-full min-h-[150px] bg-[#050506] border border-[#2a2a30] px-2.5 py-1.5 text-[15px] text-[#f4f4f5] placeholder-[#52525b] resize-y focus:border-[#71717a]"
                 />
                 <div className="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    disabled={duelTaskBusy === 'new'}
+                    disabled={duelTaskBusy === 'new' || !presetDirty}
                     onClick={() => {
                       setDuelTaskBusy('new');
                       setDuelTaskNotice('');
@@ -2230,22 +2239,36 @@ export default function AdminPanel({
                       void onSetDuelTask('', newTaskDraft).then((result) => {
                         setDuelTaskBusy('');
                         if (!result.ok) {
-                          setDuelTaskError(result.error || 'could not set duel task');
+                          setDuelTaskError(result.error || 'could not save duel task');
                           return;
                         }
-                        setNewTaskDraft('');
+                        setPresetDirty(false);
                         setDuelTaskNotice('preset saved - open duels notified');
                       });
                     }}
-                    className="min-h-[36px] px-4 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:border-[#4ade80]/50 hover:text-[#4ade80] disabled:opacity-40"
+                    className="min-h-[36px] px-4 py-1.5 border border-[#4ade80]/50 bg-[#4ade80]/10 text-[15px] text-[#4ade80] hover:bg-[#4ade80]/15 disabled:opacity-40"
                   >
-                    {duelTaskBusy === 'new' ? 'saving…' : 'set preset'}
+                    {duelTaskBusy === 'new' ? 'saving…' : 'save changes'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!presetDirty || duelTaskBusy === 'new'}
+                    onClick={() => {
+                      setNewTaskDraft(snapshot.duelTask?.text ?? '');
+                      setPresetDirty(false);
+                      setDuelTaskNotice('changes reverted');
+                      setDuelTaskError('');
+                    }}
+                    className="min-h-[36px] px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:text-[#f4f4f5] disabled:opacity-40"
+                  >
+                    revert
                   </button>
                   <button
                     type="button"
                     disabled={duelTaskBusy === 'new'}
                     onClick={() => {
                       setNewTaskDraft('');
+                      setPresetDirty(false);
                       setDuelTaskBusy('new');
                       void onSetDuelTask('', '').then((result) => {
                         setDuelTaskBusy('');
@@ -2260,6 +2283,9 @@ export default function AdminPanel({
                   >
                     clear
                   </button>
+                  <span className="text-[13px] text-[#52525b]">
+                    {newTaskDraft.length} chars · {presetDirty ? 'unsaved' : 'saved'}
+                  </span>
                 </div>
                 <div className="space-y-1.5 pt-1">
                   {duelTaskNotice && (
@@ -2272,14 +2298,6 @@ export default function AdminPanel({
                       {duelTaskError}
                     </div>
                   )}
-                  <details className="border border-[#1a1a1e] bg-[#050506]">
-                    <summary className="cursor-pointer px-2.5 py-2 text-[13px] uppercase tracking-wider text-[#71717a]">
-                      current preset · {snapshot.duelTask?.text ? `${snapshot.duelTask.text.length} chars` : 'none'}
-                    </summary>
-                    <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap break-words border-t border-[#1a1a1e] px-2.5 py-2 text-[13px] text-[#a1a1aa]">
-                      {snapshot.duelTask?.text || 'no preset set'}
-                    </pre>
-                  </details>
                 </div>
               </div>
             </div>
