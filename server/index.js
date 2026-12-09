@@ -2098,6 +2098,62 @@ app.post('/api/admin/duel/resolve', async (req, res) => {
   }
 });
 
+app.post('/api/admin/duel/create', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  const challenger = String(req.body?.challenger ?? '').trim();
+  const opponent = String(req.body?.opponent ?? '').trim();
+  const target = String(req.body?.target ?? '').trim();
+  const task = String(req.body?.task ?? '').trim();
+  try {
+    const state = structuredClone(getState());
+    const outcome = applyCommand(
+      state,
+      'duel.create',
+      { challenger, opponent, target, task },
+      'admin'
+    );
+    const version = await persistState(state, 'admin.duel.create', 'admin', {
+      challenger,
+      opponent,
+      target,
+      hasTask: Boolean(task),
+    });
+    return res.json({ ok: true, ...(outcome.result ?? {}), version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
+app.post('/api/admin/duel/cancel', async (req, res) => {
+  if (!isAdminRequest(req)) {
+    return res.status(403).json({ error: 'admin token required' });
+  }
+  const duelId = String(req.body?.duelId ?? '').trim();
+  const channelId = String(req.body?.channelId ?? '').trim();
+  try {
+    const state = structuredClone(getState());
+    const duel = duelId
+      ? state.duels.find((item) => item.id === duelId)
+      : state.duels.find((item) => item.channelId === channelId);
+    if (!duel) return res.status(404).json({ error: 'duel not found' });
+    const outcome = applyCommand(
+      state,
+      'duel.cancel',
+      { channelId: duel.channelId, duelId: duel.id },
+      'admin'
+    );
+    const version = await persistState(state, 'admin.duel.cancel', 'admin', {
+      duelId: duel.id,
+      channelId: duel.channelId,
+    });
+    return res.json({ ok: true, ...(outcome.result ?? {}), version });
+  } catch (error) {
+    return res.status(error.status ?? 500).json({ error: error.message });
+  }
+});
+
 app.post('/api/admin/duel/task', async (req, res) => {
   if (!isAdminRequest(req)) {
     return res.status(403).json({ error: 'admin token required' });

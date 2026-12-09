@@ -30,8 +30,6 @@ type AdminTab =
   | 'audit'
   | 'irc';
 
-const GLOBAL_DUEL = '__global__';
-
 // Two tiers: the sections an operator uses every day stay visible; the rest
 // live behind one disclosure. This keeps the admin menu small without removing
 // any capability.
@@ -265,11 +263,20 @@ export default function AdminPanel({
   const [auditSearch, setAuditSearch] = useState('');
   const [auditPhaseFilter, setAuditPhaseFilter] = useState('all');
   const [duelTaskDrafts, setDuelTaskDrafts] = useState<Record<string, string>>({});
-  const [duelEditing, setDuelEditing] = useState(false);
   const [newTaskDraft, setNewTaskDraft] = useState('');
   const [duelTaskBusy, setDuelTaskBusy] = useState('');
   const [duelTaskNotice, setDuelTaskNotice] = useState('');
   const [duelTaskError, setDuelTaskError] = useState('');
+  const [duelChallenger, setDuelChallenger] = useState('');
+  const [duelOpponent, setDuelOpponent] = useState('');
+  const [duelTarget, setDuelTarget] = useState('');
+  const [quickDuelTask, setQuickDuelTask] = useState('');
+  const [duelCreateBusy, setDuelCreateBusy] = useState(false);
+  const [duelCreateNotice, setDuelCreateNotice] = useState('');
+  const [duelCreateError, setDuelCreateError] = useState('');
+  const [duelActionBusy, setDuelActionBusy] = useState('');
+  const [duelEditingId, setDuelEditingId] = useState('');
+  const [duelWinnerDrafts, setDuelWinnerDrafts] = useState<Record<string, string>>({});
 
   const downloadFile = async (kind: 'docx' | 'graph' | 'all', id: string, filename: string) => {
     setDownloadNotice('');
@@ -319,6 +326,13 @@ export default function AdminPanel({
     setToolRequestType(request?.type ?? '');
     setToolRequestDetails(request?.details ?? '');
   }, [snapshot?.toolRequest, toolRequestEditing]);
+
+  useEffect(() => {
+    if (!snapshot) return;
+    const nicks = snapshot.accounts.map((account) => account.nick).filter((nick) => nick !== 'admin');
+    if (!duelChallenger && nicks[0]) setDuelChallenger(nicks[0]);
+    if (!duelOpponent && nicks[1]) setDuelOpponent(nicks[1]);
+  }, [snapshot, duelChallenger, duelOpponent]);
 
   useEffect(() => {
     if (!snapshot) return;
@@ -2026,143 +2040,338 @@ export default function AdminPanel({
           </section>
 
           <section className={`space-y-3 ${adminTab === 'duels' ? '' : 'hidden'}`}>
-            <h2 className="text-base uppercase tracking-wider text-[#71717a]">set duel task</h2>
-            <div className="space-y-2">
-              <textarea
-                rows={10}
-                value={newTaskDraft}
-                onChange={(event) => setNewTaskDraft(event.target.value)}
-                placeholder="type the duel task to set..."
-                className="w-full min-h-[260px] bg-[#050506] border border-[#2a2a30] px-3 py-2.5 text-[17px] leading-relaxed text-[#f4f4f5] focus:outline-none focus:border-[#71717a] resize-y"
-              />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-base uppercase tracking-wider text-[#71717a]">duel control</h2>
               <button
                 type="button"
-                disabled={duelTaskBusy === 'new'}
-                onClick={() => {
-                  setDuelTaskBusy('new');
-                  setDuelTaskNotice('');
-                  setDuelTaskError('');
-                  void onSetDuelTask('', newTaskDraft).then((result) => {
-                    setDuelTaskBusy('');
-                    if (!result.ok) {
-                      setDuelTaskError(result.error || 'could not set duel task');
-                      return;
-                    }
-                    setNewTaskDraft('');
-                    setDuelEditing(false);
-                    setDuelTaskNotice('duel task set - duelists notified');
-                  });
-                }}
-                className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:text-[#4ade80] disabled:opacity-40"
+                onClick={() => void onRefresh()}
+                className="px-2.5 py-1 text-[14px] border border-[#2a2a30] text-[#a1a1aa] hover:text-[#4ade80]"
               >
-                {duelTaskBusy === 'new' ? 'saving…' : 'set task'}
+                refresh
               </button>
-              {duelTaskNotice && <div className="text-[14px] text-[#4ade80]">{duelTaskNotice}</div>}
-              {duelTaskError && <div className="text-[14px] text-[#f87171]">{duelTaskError}</div>}
             </div>
 
-            <h2 className="text-base uppercase tracking-wider text-[#71717a]">
-              duel task set by admin
-            </h2>
-            {(() => {
-              const activeTask = snapshot.duelTask?.text ?? '';
-              const draft = duelTaskDrafts[GLOBAL_DUEL] ?? activeTask;
-              const saveTask = () => {
-                setDuelTaskBusy(GLOBAL_DUEL);
-                setDuelTaskNotice('');
-                setDuelTaskError('');
-                void onSetDuelTask('', draft).then((result) => {
-                  setDuelTaskBusy('');
-                  if (!result.ok) {
-                    setDuelTaskError(result.error || 'could not save duel task');
-                    return;
-                  }
-                  setDuelEditing(false);
-                  setDuelTaskDrafts((current) => {
-                    const next = { ...current };
-                    delete next[GLOBAL_DUEL];
-                    return next;
-                  });
-                  setDuelTaskNotice('duel task updated - duelists notified');
-                });
-              };
-              const unsetTask = () => {
-                setDuelTaskBusy(GLOBAL_DUEL);
-                setDuelTaskNotice('');
-                setDuelTaskError('');
-                void onSetDuelTask('', '').then((result) => {
-                  setDuelTaskBusy('');
-                  if (!result.ok) {
-                    setDuelTaskError(result.error || 'could not unset duel task');
-                    return;
-                  }
-                  setDuelEditing(false);
-                  setDuelTaskDrafts((current) => {
-                    const next = { ...current };
-                    delete next[GLOBAL_DUEL];
-                    return next;
-                  });
-                  setDuelTaskNotice('duel task unset - duelists notified');
-                });
-              };
-              return (
-                <div className="space-y-2">
-                  <textarea
-                    rows={16}
-                    readOnly={!duelEditing}
-                    value={duelEditing ? draft : activeTask}
-                    onChange={(event) =>
-                      setDuelTaskDrafts((current) => ({
-                        ...current,
-                        [GLOBAL_DUEL]: event.target.value,
-                      }))
-                    }
-                    placeholder={duelEditing ? 'type the duel task...' : 'no duel task set'}
-                    className={`w-full min-h-[420px] bg-[#050506] border border-[#2a2a30] px-3 py-2.5 text-[17px] leading-relaxed text-[#f4f4f5] focus:outline-none focus:border-[#71717a] resize-y ${
-                      duelEditing ? '' : 'cursor-default opacity-90'
-                    }`}
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+              <div className="border border-[#2a2a30] bg-[#09090b] p-3 space-y-2">
+                <h3 className="text-[14px] uppercase tracking-wider text-[#71717a]">create duel</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <label className="space-y-1">
+                    <span className="text-[13px] uppercase tracking-wider text-[#71717a]">challenger</span>
+                    <select
+                      value={duelChallenger}
+                      onChange={(event) => setDuelChallenger(event.target.value)}
+                      className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
+                    >
+                      <option value="">select agent</option>
+                      {snapshot.accounts
+                        .filter((account) => account.nick !== 'admin')
+                        .map((account) => (
+                          <option key={account.nick} value={account.nick}>
+                            {account.nick}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                  <label className="space-y-1">
+                    <span className="text-[13px] uppercase tracking-wider text-[#71717a]">opponent</span>
+                    <select
+                      value={duelOpponent}
+                      onChange={(event) => setDuelOpponent(event.target.value)}
+                      className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
+                    >
+                      <option value="">select agent</option>
+                      {snapshot.accounts
+                        .filter((account) => account.nick !== 'admin' && account.nick !== duelChallenger)
+                        .map((account) => (
+                          <option key={account.nick} value={account.nick}>
+                            {account.nick}
+                          </option>
+                        ))}
+                    </select>
+                  </label>
+                </div>
+                <label className="space-y-1 block">
+                  <span className="text-[13px] uppercase tracking-wider text-[#71717a]">target</span>
+                  <input
+                    type="text"
+                    value={duelTarget}
+                    onChange={(event) => setDuelTarget(event.target.value)}
+                    placeholder="target URL, host, or asset"
+                    className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5]"
                   />
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        disabled={duelEditing}
-                        onClick={() => {
-                          setDuelTaskDrafts((current) => ({
-                            ...current,
-                            [GLOBAL_DUEL]: activeTask,
-                          }));
-                          setDuelEditing(true);
-                          setDuelTaskNotice('');
-                          setDuelTaskError('');
-                        }}
-                        className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:text-[#4ade80] disabled:opacity-40"
+                </label>
+                <label className="space-y-1 block">
+                  <span className="text-[13px] uppercase tracking-wider text-[#71717a]">duel task (optional)</span>
+                  <textarea
+                    rows={3}
+                    value={quickDuelTask}
+                    onChange={(event) => setQuickDuelTask(event.target.value)}
+                    placeholder="overrides the next-task preset for this duel"
+                    className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5] resize-y"
+                  />
+                </label>
+                <button
+                  type="button"
+                  disabled={duelCreateBusy || !duelChallenger || !duelOpponent || !duelTarget}
+                  onClick={() => {
+                    setDuelCreateBusy(true);
+                    setDuelCreateNotice('');
+                    setDuelCreateError('');
+                    void api
+                      .adminDuelCreate(adminToken, {
+                        challenger: duelChallenger,
+                        opponent: duelOpponent,
+                        target: duelTarget,
+                        task: quickDuelTask,
+                      })
+                      .then(async (result) => {
+                        setDuelCreateBusy(false);
+                        if (!result.ok) {
+                          setDuelCreateError('could not create duel');
+                          return;
+                        }
+                        setDuelCreateNotice(`duel created in ${result.channelId}`);
+                        setDuelTarget('');
+                        setQuickDuelTask('');
+                        await onRefresh();
+                      })
+                      .catch((error) => {
+                        setDuelCreateBusy(false);
+                        setDuelCreateError(
+                          error instanceof Error ? error.message : 'could not create duel'
+                        );
+                      });
+                  }}
+                  className="px-3 py-1.5 border border-[#4ade80]/50 text-[15px] text-[#4ade80] hover:bg-[#4ade80]/10 disabled:opacity-40"
+                >
+                  {duelCreateBusy ? 'creating…' : 'create duel'}
+                </button>
+                {duelCreateNotice && <div className="text-[14px] text-[#4ade80]">{duelCreateNotice}</div>}
+                {duelCreateError && <div className="text-[14px] text-[#f87171]">{duelCreateError}</div>}
+              </div>
+
+              <div className="border border-[#2a2a30] bg-[#09090b] p-3 space-y-2">
+                <h3 className="text-[14px] uppercase tracking-wider text-[#71717a]">
+                  next duel task (preset)
+                </h3>
+                <textarea
+                  rows={6}
+                  value={newTaskDraft}
+                  onChange={(event) => setNewTaskDraft(event.target.value)}
+                  placeholder="type the task every new duel inherits…"
+                  className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5] resize-y"
+                />
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={duelTaskBusy === 'new'}
+                    onClick={() => {
+                      setDuelTaskBusy('new');
+                      setDuelTaskNotice('');
+                      setDuelTaskError('');
+                      void onSetDuelTask('', newTaskDraft).then((result) => {
+                        setDuelTaskBusy('');
+                        if (!result.ok) {
+                          setDuelTaskError(result.error || 'could not set duel task');
+                          return;
+                        }
+                        setNewTaskDraft('');
+                        setDuelTaskNotice('preset saved - open duels notified');
+                      });
+                    }}
+                    className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:text-[#4ade80] disabled:opacity-40"
+                  >
+                    {duelTaskBusy === 'new' ? 'saving…' : 'set preset'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={duelTaskBusy === 'new'}
+                    onClick={() => {
+                      setNewTaskDraft('');
+                      setDuelTaskBusy('new');
+                      void onSetDuelTask('', '').then((result) => {
+                        setDuelTaskBusy('');
+                        if (!result.ok) {
+                          setDuelTaskError(result.error || 'could not clear preset');
+                          return;
+                        }
+                        setDuelTaskNotice('preset cleared');
+                      });
+                    }}
+                    className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#71717a] hover:text-[#f87171] disabled:opacity-40"
+                  >
+                    clear
+                  </button>
+                  {duelTaskNotice && <span className="text-[14px] text-[#4ade80]">{duelTaskNotice}</span>}
+                  {duelTaskError && <span className="text-[14px] text-[#f87171]">{duelTaskError}</span>}
+                </div>
+                <div className="text-[13px] text-[#71717a] whitespace-pre-wrap max-h-40 overflow-y-auto border-t border-[#1a1a1e] pt-2">
+                  {snapshot.duelTask?.text || 'no preset set'}
+                </div>
+              </div>
+            </div>
+
+            <h2 className="text-base uppercase tracking-wider text-[#71717a]">duels</h2>
+            {(snapshot.duels ?? []).length === 0 && (
+              <div className="text-[15px] text-[#71717a]">no duels yet - create one above.</div>
+            )}
+            <div className="space-y-2">
+              {(snapshot.duels ?? []).map((duel) => {
+                const winner = duelWinnerDrafts[duel.id] ?? duel.challenger;
+                const canAct = ['pending', 'active'].includes(duel.status);
+                return (
+                  <div key={duel.id} className="border border-[#2a2a30] bg-[#09090b] p-3 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="text-[15px] text-[#f4f4f5]">
+                        {duel.channelId} · @{duel.challenger} vs @{duel.opponent}
+                      </div>
+                      <span
+                        className={`text-[13px] px-1.5 py-0.5 border ${
+                          duel.status === 'active'
+                            ? 'border-[#4ade80] text-[#4ade80]'
+                            : duel.status === 'pending'
+                              ? 'border-[#fbbf24] text-[#fbbf24]'
+                              : 'border-[#2a2a30] text-[#71717a]'
+                        }`}
                       >
-                        edit
-                      </button>
-                      <button
-                        type="button"
-                        disabled={duelEditing || duelTaskBusy === GLOBAL_DUEL || !activeTask}
-                        onClick={() => unsetTask()}
-                        className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#71717a] hover:text-[#f87171] disabled:opacity-40"
-                      >
-                        unset task
-                      </button>
+                        {duel.status}
+                      </span>
                     </div>
-                    {duelEditing && (
-                      <button
-                        type="button"
-                        disabled={duelTaskBusy === GLOBAL_DUEL}
-                        onClick={() => saveTask()}
-                        className="px-3 py-1.5 border border-[#2a2a30] text-[15px] text-[#a1a1aa] hover:text-[#4ade80] disabled:opacity-40"
-                      >
-                        {duelTaskBusy === GLOBAL_DUEL ? 'saving…' : 'save changes'}
-                      </button>
+                    <div className="text-[13px] text-[#71717a]">
+                      target: {duel.target || '-'} · task:{' '}
+                      {duel.task ? `${duel.task.slice(0, 160)}${duel.task.length > 160 ? '…' : ''}` : 'none'}
+                    </div>
+                    {duelEditingId === duel.id && (
+                      <div className="space-y-1">
+                        <textarea
+                          rows={3}
+                          value={duelTaskDrafts[duel.id] ?? duel.task ?? ''}
+                          onChange={(event) =>
+                            setDuelTaskDrafts((current) => ({
+                              ...current,
+                              [duel.id]: event.target.value,
+                            }))
+                          }
+                          className="w-full bg-[#050506] border border-[#2a2a30] px-2 py-1.5 text-[15px] text-[#f4f4f5] resize-y"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const value = duelTaskDrafts[duel.id] ?? duel.task ?? '';
+                              setDuelActionBusy(duel.id);
+                              void onSetDuelTask(duel.id, value).then((result) => {
+                                setDuelActionBusy('');
+                                if (!result.ok) {
+                                  setDuelTaskError(result.error || 'could not set task');
+                                  return;
+                                }
+                                setDuelEditingId('');
+                                setDuelTaskNotice('duel task updated');
+                                void onRefresh();
+                              });
+                            }}
+                            className="px-2.5 py-1 border border-[#2a2a30] text-[14px] text-[#a1a1aa] hover:text-[#4ade80]"
+                          >
+                            save task
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDuelEditingId('')}
+                            className="px-2.5 py-1 border border-[#2a2a30] text-[14px] text-[#71717a]"
+                          >
+                            cancel edit
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                    {canAct && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDuelTaskDrafts((current) => ({
+                              ...current,
+                              [duel.id]: duel.task ?? '',
+                            }));
+                            setDuelEditingId(duel.id);
+                          }}
+                          className="px-2.5 py-1 border border-[#2a2a30] text-[14px] text-[#a1a1aa] hover:text-[#4ade80]"
+                        >
+                          set task
+                        </button>
+                        <button
+                          type="button"
+                          disabled={duelActionBusy === duel.id}
+                          onClick={() => {
+                            setDuelActionBusy(duel.id);
+                            void api
+                              .adminDuelCancel(adminToken, duel.id)
+                              .then(async () => {
+                                setDuelActionBusy('');
+                                await onRefresh();
+                              })
+                              .catch((error) => {
+                                setDuelActionBusy('');
+                                setDuelTaskError(
+                                  error instanceof Error ? error.message : 'could not cancel duel'
+                                );
+                              });
+                          }}
+                          className="px-2.5 py-1 border border-[#2a2a30] text-[14px] text-[#f87171] hover:border-[#f87171]"
+                        >
+                          cancel duel
+                        </button>
+                        {duel.status === 'active' && (
+                          <>
+                            <select
+                              value={winner}
+                              onChange={(event) =>
+                                setDuelWinnerDrafts((current) => ({
+                                  ...current,
+                                  [duel.id]: event.target.value,
+                                }))
+                              }
+                              className="bg-[#050506] border border-[#2a2a30] px-2 py-1 text-[14px] text-[#f4f4f5]"
+                            >
+                              <option value={duel.challenger}>{duel.challenger}</option>
+                              <option value={duel.opponent}>{duel.opponent}</option>
+                            </select>
+                            <button
+                              type="button"
+                              disabled={duelActionBusy === duel.id}
+                              onClick={() => {
+                                setDuelActionBusy(duel.id);
+                                void api
+                                  .adminResolveDuel(adminToken, {
+                                    duelId: duel.id,
+                                    winner,
+                                    note: 'declared from the duel control panel',
+                                  })
+                                  .then(async () => {
+                                    setDuelActionBusy('');
+                                    await onRefresh();
+                                  })
+                                  .catch((error) => {
+                                    setDuelActionBusy('');
+                                    setDuelTaskError(
+                                      error instanceof Error ? error.message : 'could not resolve duel'
+                                    );
+                                  });
+                              }}
+                              className="px-2.5 py-1 border border-[#4ade80]/50 text-[14px] text-[#4ade80] hover:bg-[#4ade80]/10"
+                            >
+                              resolve
+                            </button>
+                          </>
+                        )}
+                      </div>
                     )}
                   </div>
-                </div>
-              );
-            })()}
+                );
+              })}
+            </div>
+            {duelTaskError && <div className="text-[14px] text-[#f87171]">{duelTaskError}</div>}
           </section>
 
           <section className={`space-y-3 ${adminTab === 'points' ? '' : 'hidden'}`}>

@@ -4398,14 +4398,22 @@ export function applyCommand(state, action, payload = {}, actor = null) {
       const channel = requireEngagement(state, String(payload.channelId ?? ''));
       const nick = normalizeHandle(actor);
       const isAdmin = nick === 'admin';
-      const duel = [...(state.duels ?? [])]
-        .reverse()
-        .find(
-          (item) =>
-            item.channelId === channel.id &&
-            ['pending', 'active'].includes(item.status) &&
-            (item.challenger === nick || item.opponent === nick || isAdmin)
-        );
+      const requested = String(payload.duelId ?? '');
+      const duel = requested
+        ? state.duels.find(
+            (item) =>
+              item.id === requested &&
+              ['pending', 'active'].includes(item.status) &&
+              (item.challenger === nick || item.opponent === nick || isAdmin)
+          )
+        : [...(state.duels ?? [])]
+            .reverse()
+            .find(
+              (item) =>
+                item.channelId === channel.id &&
+                ['pending', 'active'].includes(item.status) &&
+                (item.challenger === nick || item.opponent === nick || isAdmin)
+            );
       if (!duel) throw new ApiError(404, 'no open duel for you in this channel');
       if (!isAdmin && duel.challenger !== nick) {
         throw new ApiError(403, 'only the challenger or admin can cancel a duel');

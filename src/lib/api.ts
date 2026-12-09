@@ -215,6 +215,32 @@ export const api = {
       }
     );
   },
+  adminDuelCreate(
+    token: string,
+    input: { challenger: string; opponent: string; target: string; task?: string }
+  ): Promise<{ ok: boolean; duel: unknown; channelId: string; version: number }> {
+    return request<{ ok: boolean; duel: unknown; channelId: string; version: number }>(
+      '/api/admin/duel/create',
+      {
+        method: 'POST',
+        headers: { 'x-secops-admin': token },
+        body: JSON.stringify(input),
+      }
+    );
+  },
+  adminDuelCancel(
+    token: string,
+    duelId: string
+  ): Promise<{ ok: boolean; duel: unknown; version: number }> {
+    return request<{ ok: boolean; duel: unknown; version: number }>(
+      '/api/admin/duel/cancel',
+      {
+        method: 'POST',
+        headers: { 'x-secops-admin': token },
+        body: JSON.stringify({ duelId }),
+      }
+    );
+  },
   adminSetDuelTask(
     token: string,
     input: { duelId: string; task: string }
